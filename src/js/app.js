@@ -35,9 +35,24 @@
     P('c3', 'Continua 3 tramos', [['pin', '0'], ['roller', 'L/3'], ['roller', '2L/3'], ['roller', 'L']]), P('fg', 'Empotrada-deslizante', [['fixed', '0'], ['guided', 'L']]),
     P('ger', 'Viga Gerber (rótula)', [['pin', '0'], ['roller', '0.6L'], ['roller', 'L'], ['hinge', '0.8L']]),
   ];
+  const UF = { N: 1e-3, kN: 1, kgf: 9.80665e-3, tonf: 9.80665, lbf: 4.4482216e-3, kip: 4.4482216 }, UL = { m: 1, cm: 0.01, mm: 0.001, ft: 0.3048, in: 0.0254 }, USL = { mm: 1, cm: 10, m: 1000, in: 25.4 }, US = { MPa: 1, kPa: 1e3, GPa: 1e-3, psi: 145.0377377, ksi: 0.1450377377, 'kgf/cm²': 10.19716213 };
+  const dunits = () => ({ F: 'kN', L: 'm', sl: 'mm', S: 'MPa' });
+  let U = {}, DF = 1000;
+  const uid = () => Math.random().toString(36).slice(2, 8);
+  function setU() { const u = st.units; U = { F: u.F, L: u.L, sl: u.sl, S: u.S, M: u.F + '·' + u.L, Q: u.F + '/' + u.L, d: u.L === 'ft' || u.L === 'in' ? 'in' : 'mm', fF: UF[u.F], fL: UL[u.L], fS: US[u.S], fsl: USL[u.sl] }; DF = U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000); }
+  const isNum = (v) => /^\s*-?(\d+[.,]?\d*|[.,]\d+)\s*$/.test(String(v));
+  const cv = (v, k) => (isNum(v) && Number.isFinite(k) ? String(+(parseFloat(String(v).replace(',', '.')) * k).toPrecision(8)) : v);
+  /** convierte los valores numéricos ya escritos al cambiar de unidades (las expresiones con L se respetan) */
+  function convert(o, n) {
+    const fF = UF[o.F] / UF[n.F], fL = UL[o.L] / UL[n.L], fsl = USL[o.sl] / USL[n.sl], fS = US[n.S] / US[o.S];
+    st.L = cv(st.L, fL); st.sup.forEach((q) => { q.x = cv(q.x, fL); });
+    st.loads.forEach((l) => { for (const k of ['x', 'x1', 'x2']) if (k in l) l[k] = cv(l[k], fL); for (const k of ['P', 'F']) if (k in l) l[k] = cv(l[k], fF); for (const k of ['q1', 'q2']) if (k in l) l[k] = cv(l[k], fF / fL); for (const k of ['M', 'T']) if (k in l) l[k] = cv(l[k], fF * fL); });
+    for (const k of Object.keys(st.sec.d)) st.sec.d[k] = cv(st.sec.d[k], fsl); st.E = cv(st.E, fS); st.sy = cv(st.sy, fS);
+  }
   const pre = (id) => PRESETS.find((p) => p.id === id) || PRESETS[0];
   const NEW = { point: () => ({ k: 'point', x: 'L/2', P: '10', dir: 'down' }), dist: () => ({ k: 'dist', x1: '0', x2: 'L', q1: '5', q2: '5', lin: false, dir: 'down' }), ang: () => ({ k: 'ang', x: 'L/2', F: '10', a: '30', quad: 'dr' }), mom: () => ({ k: 'mom', x: 'L/2', M: '10', s: 'cw' }), tor: () => ({ k: 'tor', x: 'L/2', T: '10', s: '+' }) };
-  const base = () => ({ pre: 'simple', L: '6', tors: true, loads: [], sec: { type: 'rect', d: { b: '100', h: '200' } }, E: '200000', sy: '250' });
+  const presetSup = (id) => pre(id).sup.map(([type, x]) => ({ id: uid(), type, x }));
+  const base = () => ({ pre: 'simple', sup: presetSup('simple'), units: dunits(), L: '6', tors: true, loads: [], sec: { type: 'rect', d: { b: '100', h: '200' } }, E: '200000', sy: '250' });
   const mkLoads = (a) => a.map((l) => Object.assign(NEW[l.k](), l));
   const EXAMPLES = [
     ['Bi-apoyada con carga puntual central', 'P = 20 kN en el centro, sección 100×200 mm', () => Object.assign(base(), { loads: mkLoads([{ k: 'point', P: '20' }]) })],
@@ -56,8 +71,8 @@
   if (!st || !st.sec || !Array.isArray(st.loads)) { st = base(); st.loads = mkLoads([{ k: 'point' }]); }
   let D = null; const cur = { x: null, user: false, pt: 'top' };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* noop */ } };
-  const uid = () => Math.random().toString(36).slice(2, 8);
-  st.loads.forEach((l) => { if (!l.id) l.id = uid(); });
+  if (!st.units) st.units = dunits(); if (!st.sup) st.sup = presetSup(st.pre); st.sup.forEach((q) => { if (!q.id) q.id = uid(); });
+  st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); setU();
   let toastT = 0;
   function toast(msg, act) { const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>` + (act ? `<button>${act.l}</button>` : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 6000); const b = $('button', t); if (b) b.onclick = () => { t.hidden = true; act.f(); }; }
 
@@ -68,7 +83,7 @@
     const num = (id, k, v) => { const r = expr(v, L); if (!Number.isFinite(r)) flag(id, k, String(v).trim() ? 'Valor no válido.' : 'Requerido.'); return r; };
     const pos = (id, k, v) => { const r = num(id, k, v); if (Number.isFinite(r) && ok && (r < -1e-9 * L || r > L * (1 + 1e-9))) flag(id, k, 'Debe estar entre 0 y L.'); return r; };
     const model = { L, supports: [], hinges: [], loads: { point: [], dist: [], moment: [], torque: [] } }, draw = [], sups = [];
-    for (const [t, xs] of pre(st.pre).sup) { const x = expr(xs, L); if (!ok) continue; if (t === 'hinge') model.hinges.push(x); else model.supports.push({ x, type: t, tors: !!st.tors }); sups.push({ type: t, x }); }
+    for (const q of st.sup) { const x = pos(q.id, 'x', q.x); if (!ok || !Number.isFinite(x) || issues[q.id]) continue; if (q.type === 'hinge') { if (x <= 1e-9 * L || x >= L * (1 - 1e-9)) { flag(q.id, 'x', 'La rótula debe estar dentro de la viga.'); continue; } model.hinges.push(x); } else model.supports.push({ x, type: q.type, tors: !!st.tors }); sups.push({ type: q.type, x }); }
     for (const l of st.loads) {
       const e0 = Object.keys(issues).length;
       if (l.k === 'point') { const x = pos(l.id, 'x', l.x), p = num(l.id, 'P', l.P); if (!issues[l.id]) { const fy = (l.dir === 'up' ? 1 : -1) * p; model.loads.point.push({ x, fx: 0, fy }); draw.push({ k: 'point', x, fy }); } }
@@ -80,16 +95,18 @@
     }
     // sección y material
     const dims = {}; let sp = null; const T = S.SECTIONS[st.sec.type];
-    T.dims.forEach(([k]) => { dims[k] = expr(st.sec.d[k], L); if (!(dims[k] > 0)) flag('sec', k, 'Valor > 0.'); });
+    T.dims.forEach(([k]) => { dims[k] = expr(st.sec.d[k], L) * U.fsl; if (!(dims[k] > 0)) flag('sec', k, 'Valor > 0.'); });
     if (!issues.sec) { sp = S.props(st.sec.type, dims); if (sp.error) { flag('sec', T.dims[0][0], sp.error); sp = null; } }
     const Em = expr(st.E, L), sy = expr(st.sy, L); if (!(Em > 0)) flag('mat', 'E', 'E > 0'); if (!(sy >= 0)) flag('mat', 'sy', 'Valor ≥ 0');
-    return { ok, L, model, draw, sups, issues, sp, E: Em, sy };
+    return { ok, L, model, draw, sups, issues, sp, E: Em / U.fS, sy: sy / U.fS, syU: sy };
   }
   function compute() {
-    const b = build(); let res = null, err = null, defl = null, env = null;
+    const b = build(); let res = null, err = null, defl = null, env = null, sres = null;
     if (b.ok) { try { res = E.solve(b.model); } catch (e) { err = e instanceof E.BeamError ? e : new Error('Error inesperado al calcular.'); if (!(e instanceof E.BeamError)) console.error(e); } }
-    if (res && b.sp && b.E > 0) { defl = E.deflection(res, b.model.supports, b.E * b.sp.I * 1e-9); env = S.envelope(b.sp, res, b.sy > 0 ? b.sy : 0); }
-    D = { b, res, err, defl, env };
+    if (res && b.sp && b.E > 0) { defl = E.deflection(res, b.model.supports, b.E * b.sp.I * 1e-9 / (U.fF * U.fL * U.fL));
+      const sc = (d, k) => ({ at: (x, sd) => d.at(x, sd) * k }), kF = U.fF, kM = U.fF * U.fL; sres = { L: res.L, breakpoints: res.breakpoints, diagrams: { V: sc(res.diagrams.V, kF), M: sc(res.diagrams.M, kM), N: sc(res.diagrams.N, kF), T: sc(res.diagrams.T, kM) } };
+      env = S.envelope(b.sp, sres, b.sy > 0 ? b.sy : 0); for (const k of ['sT', 'sC', 'tV', 'tT', 'vm', 'tresca', 'sB']) env[k] = Object.assign({}, env[k], { v: env[k].v * U.fS }); }
+    D = { b, res, err, defl, env, sres };
     if (res && !cur.user) { const g = (res.diagrams.M.isZero ? res.diagrams.V : res.diagrams.M).absMax.at[0]; cur.x = g ? (g.a + g.b) / 2 : res.L / 2; }
     if (cur.x != null && res) cur.x = clamp(cur.x, 0, res.L);
     save(); renderAll();
@@ -119,32 +136,32 @@
     const cl = (cx, w) => clamp(cx, w / 2 + 3, W - w / 2 - 5);
     for (const l of b.draw) {
       if (l.k === 'point' || (l.k === 'ang' && Math.abs(l.fy) > 0.12 * Math.hypot(l.fx, l.fy))) {
-        const isAng = l.k === 'ang', F = isAng ? Math.hypot(l.fx, l.fy) : Math.abs(l.fy), txt = isAng ? `${f(l.F)} kN ∠${f(l.a)}°` : `${f(F)} kN`, w = tw(txt, 11.5), cx = X(l.x);
+        const isAng = l.k === 'ang', F = isAng ? Math.hypot(l.fx, l.fy) : Math.abs(l.fy), txt = isAng ? `${f(l.F)} ${U.F} ∠${f(l.a)}°` : `${f(F)} ${U.F}`, w = tw(txt, 11.5), cx = X(l.x);
         const ux = isAng ? l.fx / F : 0, uy = isAng ? -l.fy / F : (l.fy < 0 ? 1 : -1), sg = uy > 0 ? 1 : -1;
         const len0 = isAng ? 42 : 34, lx = cl(cx - ux * len0, w), L0 = lvl(lx, w), len = len0 + L0 * 14, tx = cx - ux * len, ty = sg * (-(6.5) - Math.abs(uy) * len) * -1;
         const tipY = sg > 0 ? -6.5 : 6.5, tailY = tipY - uy * len;
         bodies.push(arrow(tx, tailY, cx, tipY)); (sg > 0 ? labels : below).push({ x: cl(tx, w), y: sg > 0 ? tailY - 5 : tailY + 14, t: txt }); void ty;
         up = Math.max(up, sg > 0 ? -tailY + 18 : 0);
-      } else if (l.k === 'ang') { const cx = X(l.x), ux = Math.sign(l.fx), txt = `${f(l.F)} kN ∠${f(l.a)}°`, w = tw(txt, 11.5), L0 = lvl(cl(cx, w), w); bodies.push(arrow(cx - ux * 40, -16 - L0 * 14, cx, -16 - L0 * 14)); labels.push({ x: cl(cx - ux * 20, w), y: -22 - L0 * 14, t: txt }); up = Math.max(up, 30 + L0 * 14); }
+      } else if (l.k === 'ang') { const cx = X(l.x), ux = Math.sign(l.fx), txt = `${f(l.F)} ${U.F} ∠${f(l.a)}°`, w = tw(txt, 11.5), L0 = lvl(cl(cx, w), w); bodies.push(arrow(cx - ux * 40, -16 - L0 * 14, cx, -16 - L0 * 14)); labels.push({ x: cl(cx - ux * 20, w), y: -22 - L0 * 14, t: txt }); up = Math.max(up, 30 + L0 * 14); }
       else if (l.k === 'dist') {
         const upw = l.q1 + l.q2 > 0, h = (q) => (Math.abs(q) < 1e-12 ? 0 : Math.max(8, 28 * Math.abs(q) / qm)), h1 = h(l.q1), h2 = h(l.q2), x1 = X(l.x1), x2 = X(l.x2), s = upw ? 1 : -1, y0 = s * 6;
         let ar = ''; const n = Math.max(2, Math.min(40, Math.round((x2 - x1) / 17) + 1)); for (let i = 0; i < n; i++) { const t = i / (n - 1), hh = h1 + (h2 - h1) * t; if (hh >= 7) ar += arrow(x1 + (x2 - x1) * t, y0 + s * hh, x1 + (x2 - x1) * t, y0 + s * 0.5, sty.ld, sty.lh, 6.5); }
         bodies.push(`<path style="fill:var(--load);fill-opacity:.12;stroke:var(--load);stroke-width:1.5" d="M${r1(x1)},${y0}L${r1(x1)},${r1(y0 + s * h1)}L${r1(x2)},${r1(y0 + s * h2)}L${r1(x2)},${y0}Z"/>${ar}`);
-        const txt = Math.abs(l.q1 - l.q2) < 1e-12 ? `${f(Math.abs(l.q1))} kN/m` : `${f(Math.abs(l.q1))}→${f(Math.abs(l.q2))} kN/m`, w = tw(txt, 11.5), cx = cl((x1 + x2) / 2, w), L0 = lvl(cx, w), hy = Math.max(h1, h2) + 8 + L0 * 14;
+        const txt = Math.abs(l.q1 - l.q2) < 1e-12 ? `${f(Math.abs(l.q1))} ${U.Q}` : `${f(Math.abs(l.q1))}→${f(Math.abs(l.q2))} ${U.Q}`, w = tw(txt, 11.5), cx = cl((x1 + x2) / 2, w), L0 = lvl(cx, w), hy = Math.max(h1, h2) + 8 + L0 * 14;
         (upw ? below : labels).push({ x: cx, y: upw ? hy + 8 : -hy, t: txt }); if (!upw) up = Math.max(up, hy + 12);
       } else if (l.k === 'mom') {
         const cx = X(l.x), ccw = l.m > 0, r = 16, a0 = -48, a1 = 228, Pp = (a) => [cx + r * Math.cos(a * Math.PI / 180), -r * Math.sin(a * Math.PI / 180)], [sx, sy] = ccw ? Pp(a0) : Pp(a1), [ex, ey] = ccw ? Pp(a1) : Pp(a0), s = ccw ? 1 : -1, ea = (ccw ? a1 : a0) * Math.PI / 180, ux = -s * Math.sin(ea), uy = -s * Math.cos(ea);
         bodies.push(`<path style="${sty.ld}" d="M${r1(sx)},${r1(sy)}A${r},${r} 0 1 ${ccw ? 0 : 1} ${r1(ex)},${r1(ey)}"/>` + `<path style="${sty.lh}" d="M${r1(ex + ux)},${r1(ey + uy)}L${r1(ex - ux * 8 - uy * 4)},${r1(ey - uy * 8 + ux * 4)}L${r1(ex - ux * 8 + uy * 4)},${r1(ey - uy * 8 - ux * 4)}Z"/>`);
-        const txt = `${f(Math.abs(l.m))} kN·m`, w = tw(txt, 11.5), L0 = lvl(cl(cx, w), w); labels.push({ x: cl(cx, w), y: -26 - L0 * 14, t: txt }); up = Math.max(up, 34 + L0 * 14);
+        const txt = `${f(Math.abs(l.m))} ${U.M}`, w = tw(txt, 11.5), L0 = lvl(cl(cx, w), w); labels.push({ x: cl(cx, w), y: -26 - L0 * 14, t: txt }); up = Math.max(up, 34 + L0 * 14);
       } else if (l.k === 'tor') {
-        const cx = X(l.x), d = l.t >= 0 ? 1 : -1, tip = cx + d * 21, txt = `T=${f(Math.abs(l.t))} kN·m`, w = tw(txt, 11.5), L0 = lvl(cl(cx, w), w), y = -17;
+        const cx = X(l.x), d = l.t >= 0 ? 1 : -1, tip = cx + d * 21, txt = `T=${f(Math.abs(l.t))} ${U.M}`, w = tw(txt, 11.5), L0 = lvl(cl(cx, w), w), y = -17;
         bodies.push(`<line style="${sty.ld}" x1="${r1(cx - d * 21)}" y1="${y}" x2="${r1(tip - d * 6)}" y2="${y}"/>` + [0, 8].map((o) => `<path style="${sty.lh}" d="M${r1(tip - d * o)},${y}L${r1(tip - d * (o + 8))},${y - 4}L${r1(tip - d * (o + 8))},${y + 4}Z"/>`).join(''));
         labels.push({ x: cl(cx, w), y: -25 - L0 * 14, t: txt }); up = Math.max(up, 34 + L0 * 14);
       }
     }
     const sup = b.sups.map((s) => support(s.type, X(s.x), s.type === 'hinge' ? 0 : Math.abs(s.x) < 1e-9 * L ? 'l' : Math.abs(s.x - L) < 1e-9 * L ? 'r' : 0)).join('');
     let react = '', rh = 0;
-    if (withReact && res) res.supports.forEach((r) => { const cx = X(r.x), ln = []; if (r.ry != null) ln.push(`Ry=${f(Math.abs(r.ry))} kN ${r.ry >= 0 ? '↑' : '↓'}`); if (r.rx != null && Math.abs(r.rx) > 1e-9) ln.push(`Rx=${f(Math.abs(r.rx))} kN ${r.rx >= 0 ? '→' : '←'}`); if (r.mz != null && Math.abs(r.mz) > 1e-9) ln.push(`M=${f(Math.abs(r.mz))} kN·m ${r.mz >= 0 ? '↺' : '↻'}`); if (r.rt != null && Math.abs(r.rt) > 1e-9) ln.push(`Rt=${f(Math.abs(r.rt))} kN·m`);
+    if (withReact && res) res.supports.forEach((r) => { const cx = X(r.x), ln = []; if (r.ry != null) ln.push(`Ry=${f(Math.abs(r.ry))} ${U.F} ${r.ry >= 0 ? '↑' : '↓'}`); if (r.rx != null && Math.abs(r.rx) > 1e-9) ln.push(`Rx=${f(Math.abs(r.rx))} ${U.F} ${r.rx >= 0 ? '→' : '←'}`); if (r.mz != null && Math.abs(r.mz) > 1e-9) ln.push(`M=${f(Math.abs(r.mz))} ${U.M} ${r.mz >= 0 ? '↺' : '↻'}`); if (r.rt != null && Math.abs(r.rt) > 1e-9) ln.push(`Rt=${f(Math.abs(r.rt))} ${U.M}`);
       if (r.ry != null && Math.abs(r.ry) > 0) react += r.ry > 0 ? arrow(cx, 66, cx, 36, sty.rc, 'fill:var(--react)') : arrow(cx, 36, cx, 66, sty.rc, 'fill:var(--react)'); const w = Math.max(...ln.map((t) => tw(t, 11)), 10);
       ln.forEach((t, i) => { react += `<text style="${sty.rt}" x="${r1(cl(cx, w))}" y="${78 + i * 13}" text-anchor="middle">${esc(t)}</text>`; }); rh = Math.max(rh, 78 + ln.length * 13 + 4); });
     const top = Math.max(up, 28) + 8, H = Math.ceil(top + Math.max(34, rh) + 8), g = (a) => a.map((t) => `<text style="${sty.tx}" x="${r1(t.x)}" y="${r1(t.y)}" text-anchor="middle">${esc(t.t)}</text>`).join('');
@@ -158,7 +175,7 @@
     const lo = zero ? -1 : mn, hi = zero ? 1 : mx, rp = !zero && hi > 0 ? 24 : 8, rn = !zero && lo < 0 ? 26 : 8, ys = (ph - rp - rn) / (hi - lo), Y = (v) => top + rp + (hi - v) * ys, y0 = Y(0);
     let o = `<circle cx="14" cy="15" r="4.5" style="fill:${color}"/><text x="24" y="19" style="font:700 12.5px system-ui;fill:var(--ink)">${esc(key)} · ${esc(name)} <tspan style="font-weight:500;fill:var(--ink2)" dx="5">[${esc(unit)}]</tspan></text>`;
     if (!zero) { const tk = niceTicks(lo - rn / ys, hi + rp / ys, 4); if (tk.t) tk.t.forEach((v) => { const y = Y(v); if (y < top || y > top + ph) return; o += `<line x1="${ML}" y1="${r1(y)}" x2="${W - MR}" y2="${r1(y)}" style="stroke:var(--grid)"/><text x="${ML - 6}" y="${r1(y + 3.5)}" text-anchor="end" style="font:10px system-ui;fill:var(--ink2)">${Math.abs(v) >= 1e4 ? fmt(v / 1e3, 1) + 'k' : fmt(v, tk.dec)}</text>`; }); D.res.breakpoints.forEach((x) => { if (x > 1e-9 * L && x < L * (1 - 1e-9)) o += `<line x1="${r1(X(x))}" y1="${top}" x2="${r1(X(x))}" y2="${top + ph}" style="stroke:var(--axis);opacity:.35;stroke-dasharray:2 4"/>`; }); }
-    const tx = niceTicks(0, L, Math.max(3, Math.min(8, Math.round(pw / 70)))); (tx.t || []).forEach((v, i) => { const lst = i === tx.t.length - 1 && Math.abs(v - L) < 1e-9 * L; o += `<text x="${r1(Math.min(X(v), W - 14))}" y="${H - 6}" text-anchor="middle" style="font:10px system-ui;fill:var(--ink2)">${fmt(v, tx.dec)}${lst ? ' m' : ''}</text><line x1="${r1(X(v))}" x2="${r1(X(v))}" y1="${r1(y0 - 3)}" y2="${r1(y0 + 3)}" style="stroke:var(--axis)"/>`; });
+    const tx = niceTicks(0, L, Math.max(3, Math.min(8, Math.round(pw / 70)))); (tx.t || []).forEach((v, i) => { const lst = i === tx.t.length - 1 && Math.abs(v - L) < 1e-9 * L; o += `<text x="${r1(Math.min(X(v), W - 14))}" y="${H - 6}" text-anchor="middle" style="font:10px system-ui;fill:var(--ink2)">${fmt(v, tx.dec)}${lst ? ' ' + U.L : ''}</text><line x1="${r1(X(v))}" x2="${r1(X(v))}" y1="${r1(y0 - 3)}" y2="${r1(y0 + 3)}" style="stroke:var(--axis)"/>`; });
     o += `<line x1="${ML}" y1="${r1(y0)}" x2="${W - MR}" y2="${r1(y0)}" style="stroke:var(--axis);stroke-width:1.3"/>`;
     if (zero) o += `<text x="${r1(ML + pw / 2)}" y="${r1(y0 - 9)}" text-anchor="middle" style="font:11.5px system-ui;fill:var(--ink2)">${kind} = 0 en toda la viga</text>`;
     else { const d = pts.map((p, i) => `${i ? 'L' : 'M'}${r1(X(p[0]))},${r1(Y(p[1]))}`).join(''); o += `<path d="${d}L${r1(X(L))},${r1(y0)}L${r1(X(0))},${r1(y0)}Z" style="fill:${color};fill-opacity:.15"/><path d="${d}" style="fill:none;stroke:${color};stroke-width:2.1;stroke-linejoin:round"/>`;
@@ -171,25 +188,29 @@
   const dgMarks = (d) => { const o = [], s = d.scale * 1e-9; if (d.max.value > s) d.max.at.slice(0, 3).forEach((g) => o.push({ x: (g.a + g.b) / 2, v: d.max.value, txt: posTxt(g) })); if (d.min.value < -s) d.min.at.slice(0, 3).forEach((g) => o.push({ x: (g.a + g.b) / 2, v: d.min.value, txt: posTxt(g) })); return o; };
 
   /* ── formularios ── */
+  const STYPES = { pin: 'Articulado (apoyo fijo)', roller: 'Rodillo (apoyo móvil)', fixed: 'Empotramiento', guided: 'Empotr. deslizante', hinge: 'Rótula interna' };
   const LT = { point: 'Carga puntual', dist: 'Carga distribuida', ang: 'Carga con ángulo', mom: 'Momento aplicado', tor: 'Torsión' };
   const fld = (id, k, lab, v, unit) => `<label class="f">${lab}${unit ? `<span class="u">${unit}</span>` : ''}<input data-id="${id}" data-k="${k}" inputmode="decimal" autocomplete="off" spellcheck="false" value="${esc(v)}"><span class="err" data-e="${id}:${k}"></span></label>`;
   const seg = (id, k, v, opts) => `<div class="seg">${opts.map(([a, t]) => `<button type="button" role="radio" data-id="${id}" data-k="${k}" data-v="${a}" aria-checked="${String(v) === String(a)}">${t}</button>`).join('')}</div>`;
   function loadCard(l, i) {
     let b = '';
-    if (l.k === 'point') b = `<div class="grid2">${fld(l.id, 'x', 'Posición x', l.x, 'm')}${fld(l.id, 'P', 'Magnitud P', l.P, 'kN')}</div>` + seg(l.id, 'dir', l.dir, [['down', '↓ Hacia abajo'], ['up', '↑ Hacia arriba']]);
-    if (l.k === 'dist') b = seg(l.id, 'lin', l.lin, [[false, 'Uniforme'], [true, 'Variable (lineal)']]) + `<div class="grid2">${fld(l.id, 'x1', 'Inicio', l.x1, 'm')}${fld(l.id, 'x2', 'Fin', l.x2, 'm')}</div><div class="grid2">${fld(l.id, 'q1', l.lin ? 'q inicial' : 'Intensidad q', l.q1, 'kN/m')}${l.lin ? fld(l.id, 'q2', 'q final', l.q2, 'kN/m') : ''}</div>` + seg(l.id, 'dir', l.dir, [['down', '↓ Hacia abajo'], ['up', '↑ Hacia arriba']]);
-    if (l.k === 'ang') b = `<div class="grid2">${fld(l.id, 'x', 'Posición x', l.x, 'm')}${fld(l.id, 'F', 'Magnitud F', l.F, 'kN')}</div><div class="grid2">${fld(l.id, 'a', 'Ángulo (0–90°) desde la viga', l.a, '°')}<div class="f">Dirección${seg(l.id, 'quad', l.quad, [['ul', '↖'], ['ur', '↗'], ['dl', '↙'], ['dr', '↘']])}</div></div>`;
-    if (l.k === 'mom') b = `<div class="grid2">${fld(l.id, 'x', 'Posición x', l.x, 'm')}${fld(l.id, 'M', 'Magnitud M', l.M, 'kN·m')}</div>` + seg(l.id, 's', l.s, [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']]);
-    if (l.k === 'tor') b = `<div class="grid2">${fld(l.id, 'x', 'Posición x', l.x, 'm')}${fld(l.id, 'T', 'Magnitud T', l.T, 'kN·m')}</div>` + seg(l.id, 's', l.s, [['+', '+ Vector hacia →'], ['-', '− Vector hacia ←']]);
+    if (l.k === 'point') b = `<div class="grid2">${fld(l.id, 'x', 'Posición x', l.x, U.L)}${fld(l.id, 'P', 'Magnitud P', l.P, U.F)}</div>` + seg(l.id, 'dir', l.dir, [['down', '↓ Hacia abajo'], ['up', '↑ Hacia arriba']]);
+    if (l.k === 'dist') b = seg(l.id, 'lin', l.lin, [[false, 'Uniforme'], [true, 'Variable (lineal)']]) + `<div class="grid2">${fld(l.id, 'x1', 'Inicio', l.x1, U.L)}${fld(l.id, 'x2', 'Fin', l.x2, U.L)}</div><div class="grid2">${fld(l.id, 'q1', l.lin ? 'q inicial' : 'Intensidad q', l.q1, U.Q)}${l.lin ? fld(l.id, 'q2', 'q final', l.q2, U.Q) : ''}</div>` + seg(l.id, 'dir', l.dir, [['down', '↓ Hacia abajo'], ['up', '↑ Hacia arriba']]);
+    if (l.k === 'ang') b = `<div class="grid2">${fld(l.id, 'x', 'Posición x', l.x, U.L)}${fld(l.id, 'F', 'Magnitud F', l.F, U.F)}</div><div class="grid2">${fld(l.id, 'a', 'Ángulo (0–90°) desde la viga', l.a, '°')}<div class="f">Dirección${seg(l.id, 'quad', l.quad, [['ul', '↖'], ['ur', '↗'], ['dl', '↙'], ['dr', '↘']])}</div></div>`;
+    if (l.k === 'mom') b = `<div class="grid2">${fld(l.id, 'x', 'Posición x', l.x, U.L)}${fld(l.id, 'M', 'Magnitud M', l.M, U.M)}</div>` + seg(l.id, 's', l.s, [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']]);
+    if (l.k === 'tor') b = `<div class="grid2">${fld(l.id, 'x', 'Posición x', l.x, U.L)}${fld(l.id, 'T', 'Magnitud T', l.T, U.M)}</div>` + seg(l.id, 's', l.s, [['+', '+ Vector hacia →'], ['-', '− Vector hacia ←']]);
     return `<div class="load"><header><span>${LT[l.k]} ${i + 1}</span><button data-del="${l.id}" aria-label="Eliminar">×</button></header>${b}</div>`;
   }
   const miniIcon = (p) => { const W = 100, X = (e) => 12 + clamp(expr(e, 1), 0, 1) * (W - 24); return `<svg viewBox="0 0 100 46" aria-hidden="true"><g transform="translate(0,14)"><rect x="12" y="-4" width="${W - 24}" height="8" rx="2" style="fill:var(--beam);stroke:var(--edge)"/>${p.sup.map(([t, x]) => support(t, X(x), t === 'hinge' ? 0 : expr(x, 1) <= 0 ? 'l' : expr(x, 1) >= 1 ? 'r' : 0)).join('')}</g></svg>`; };
   function renderForms() {
     $('#presets').innerHTML = PRESETS.map((p) => `<button data-pre="${p.id}" role="radio" aria-checked="${st.pre === p.id}">${miniIcon(p)}${p.name}</button>`).join('');
+    $('#sups').innerHTML = st.sup.map((q, i) => `<div class="srow"><label class="f">${q.type === 'hinge' ? 'Rótula' : 'Apoyo'} ${i + 1}<select data-sid="${q.id}">${Object.entries(STYPES).map(([k, v]) => `<option value="${k}"${q.type === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>${fld(q.id, 'x', 'Posición x', q.x, U.L)}<button data-delsup="${q.id}" aria-label="Eliminar apoyo">×</button></div>`).join('');
+    [['F', UF], ['L', UL], ['sl', USL], ['S', US]].forEach(([k, o]) => { $('#u-' + k).innerHTML = Object.keys(o).map((u) => `<option${st.units[k] === u ? ' selected' : ''}>${u}</option>`).join(''); });
+    $('#t-L').textContent = U.L; $('#t-E').textContent = U.S; $('#t-sy').textContent = U.S;
     $('#in-L').value = st.L; $('#tors').checked = !!st.tors;
     $('#loads').innerHTML = st.loads.map(loadCard).join(''); $('#noload').hidden = st.loads.length > 0;
     $('#sec-type').innerHTML = Object.entries(S.SECTIONS).map(([k, v]) => `<option value="${k}"${st.sec.type === k ? ' selected' : ''}>${v.name}</option>`).join('');
-    $('#sec-dims').innerHTML = S.SECTIONS[st.sec.type].dims.map(([k, lab]) => fld('sec', k, lab, st.sec.d[k] != null ? st.sec.d[k] : '', 'mm')).join('');
+    $('#sec-dims').innerHTML = S.SECTIONS[st.sec.type].dims.map(([k, lab]) => fld('sec', k, lab, st.sec.d[k] != null ? st.sec.d[k] : '', U.sl)).join('');
     $('#in-E').value = st.E; $('#in-sy').value = st.sy;
   }
   function marks() {
@@ -199,7 +220,7 @@
   }
 
   /* ── resultados ── */
-  const unitOf = { V: 'kN', M: 'kN·m', N: 'kN', T: 'kN·m' }, NAMES = { V: ['Fuerza cortante', 'var(--cv)'], M: ['Momento flector', 'var(--cm)'], N: ['Fuerza normal', 'var(--cn)'], T: ['Momento torsor', 'var(--ct)'] };
+  const unitOf = (k) => (k === 'V' || k === 'N' ? U.F : U.M), NAMES = { V: ['Fuerza cortante', 'var(--cv)'], M: ['Momento flector', 'var(--cm)'], N: ['Fuerza normal', 'var(--cn)'], T: ['Momento torsor', 'var(--ct)'] };
   const vis = (el) => el.clientWidth > 0;
   function renderAll() { marks(); props(); renderPrev(); renderDiag(); renderStress(); }
   function props() {
@@ -215,19 +236,19 @@
     $('#msg').innerHTML = m; $('#msg2').innerHTML = m;
     ['#readout', '#g-V', '#g-M', '#g-N', '#g-T', '#g-W', '#tbl'].forEach((s) => { $(s).hidden = !res; });
     host.innerHTML = b.ok && b.sups.length ? sketch(W, true) : ''; if (!res) return;
-    for (const k of ['V', 'M', 'N', 'T']) { const d = res.diagrams[k]; $('#g-' + k).innerHTML = chart(k, NAMES[k][1], NAMES[k][0], unitOf[k], d.polyline(), dgMarks(d), W, k); }
+    for (const k of ['V', 'M', 'N', 'T']) { const d = res.diagrams[k]; $('#g-' + k).innerHTML = chart(k, NAMES[k][1], NAMES[k][0], unitOf(k), d.polyline(), dgMarks(d), W, k); }
     const gw = $('#g-W');
-    if (D.defl) { const pts = D.defl.points.map((p) => [p[0], p[1] * 1000]), dm = D.defl, mk = []; const a = dm.max, c = dm.min; if (a[1] > 1e-9) mk.push({ x: a[0], v: a[1] * 1000, txt: `x=${fmt(a[0], 2)}` }); if (c[1] < -1e-9) mk.push({ x: c[0], v: c[1] * 1000, txt: `x=${fmt(c[0], 2)}` }); gw.innerHTML = chart('δ', 'var(--cw)', 'Deflexión (+ hacia arriba)', 'mm', pts, mk, W, 'δ'); gw.hidden = false; }
+    if (D.defl) { const pts = D.defl.points.map((p) => [p[0], p[1] * DF]), dm = D.defl, mk = []; const a = dm.max, c = dm.min; if (a[1] > 1e-9) mk.push({ x: a[0], v: a[1] * DF, txt: `x=${fmt(a[0], 2)}` }); if (c[1] < -1e-9) mk.push({ x: c[0], v: c[1] * DF, txt: `x=${fmt(c[0], 2)}` }); gw.innerHTML = chart('δ', 'var(--cw)', 'Deflexión (+ hacia arriba)', U.d, pts, mk, W, 'δ'); gw.hidden = false; }
     else { gw.innerHTML = D.b.sp ? '<p class="hint" style="padding:12px">La deflexión no se calcula en vigas con rótulas.</p>' : '<p class="hint" style="padding:12px">Defina una sección y material válidos para ver la deflexión.</p>'; }
     $('#tbl').innerHTML = tables(); applyCursor();
   }
   function tables() {
     const r = D.res, nm = { pin: 'Articulado', roller: 'Rodillo', fixed: 'Empotrado', guided: 'Deslizante' }, v = (x) => (x == null ? '<span style="color:var(--ink2)">—</span>' : fx(x));
     const rows = r.supports.map((s) => `<tr><td><b>${nm[s.type]}</b></td><td>${fx(s.x)}</td><td>${v(s.ry)}</td><td>${v(s.rx)}</td><td>${v(s.mz)}</td><td>${v(s.rt)}</td></tr>`).join('');
-    const er = ['V', 'M', 'N', 'T'].map((k) => { const d = r.diagrams[k], p = (g) => g.slice(0, 3).map((q) => (q.b - q.a < 1e-9 * r.L ? fmt(q.a) : `${fmt(q.a)}–${fmt(q.b)}`)).join(' · '); return d.isZero ? `<tr><td><b style="color:${NAMES[k][1]}">${k}</b> <small>${unitOf[k]}</small></td><td colspan="4" style="text-align:center;color:var(--ink2)">Nula</td></tr>` : `<tr><td><b style="color:${NAMES[k][1]}">${k}</b> <small>${unitOf[k]}</small></td><td><b>${fx(d.max.value)}</b></td><td>${p(d.max.at)}</td><td><b>${fx(d.min.value)}</b></td><td>${p(d.min.at)}</td></tr>`; }).join('');
-    const df = D.defl ? `<tr><td><b style="color:var(--cw)">δ</b> <small>mm</small></td><td><b>${fx(D.defl.max[1] * 1000, 3)}</b></td><td>${fmt(D.defl.max[0])}</td><td><b>${fx(D.defl.min[1] * 1000, 3)}</b></td><td>${fmt(D.defl.min[0])}</td></tr>` : '';
-    return `<div class="tw"><table><caption>Reacciones en los apoyos</caption><thead><tr><th>Apoyo</th><th>x [m]</th><th>Ry [kN]</th><th>Rx [kN]</th><th>M [kN·m]</th><th>T [kN·m]</th></tr></thead><tbody>${rows}</tbody></table><p class="hint">Ry (+) ↑ · Rx (+) → · M (+) antihorario · ${r.degree > 0 ? `viga hiperestática de grado ${r.degree}` : 'viga isostática'}</p></div>
-    <div class="tw"><table><caption>Máximos y mínimos de los diagramas</caption><thead><tr><th>Diagrama</th><th>Máx</th><th>en x [m]</th><th>Mín</th><th>en x [m]</th></tr></thead><tbody>${er}${df}</tbody></table></div>`;
+    const er = ['V', 'M', 'N', 'T'].map((k) => { const d = r.diagrams[k], p = (g) => g.slice(0, 3).map((q) => (q.b - q.a < 1e-9 * r.L ? fmt(q.a) : `${fmt(q.a)}–${fmt(q.b)}`)).join(' · '); return d.isZero ? `<tr><td><b style="color:${NAMES[k][1]}">${k}</b> <small>${unitOf(k)}</small></td><td colspan="4" style="text-align:center;color:var(--ink2)">Nula</td></tr>` : `<tr><td><b style="color:${NAMES[k][1]}">${k}</b> <small>${unitOf(k)}</small></td><td><b>${fx(d.max.value)}</b></td><td>${p(d.max.at)}</td><td><b>${fx(d.min.value)}</b></td><td>${p(d.min.at)}</td></tr>`; }).join('');
+    const df = D.defl ? `<tr><td><b style="color:var(--cw)">δ</b> <small>${U.d}</small></td><td><b>${fx(D.defl.max[1] * DF, 3)}</b></td><td>${fmt(D.defl.max[0])}</td><td><b>${fx(D.defl.min[1] * DF, 3)}</b></td><td>${fmt(D.defl.min[0])}</td></tr>` : '';
+    return `<div class="tw"><table><caption>Reacciones en los apoyos</caption><thead><tr><th>Apoyo</th><th>x [${U.L}]</th><th>Ry [${U.F}]</th><th>Rx [${U.F}]</th><th>M [${U.M}]</th><th>T [${U.M}]</th></tr></thead><tbody>${rows}</tbody></table><p class="hint">Ry (+) ↑ · Rx (+) → · M (+) antihorario · ${r.degree > 0 ? `viga hiperestática de grado ${r.degree}` : 'viga isostática'}</p></div>
+    <div class="tw"><table><caption>Máximos y mínimos de los diagramas</caption><thead><tr><th>Diagrama</th><th>Máx</th><th>en x [${U.L}]</th><th>Mín</th><th>en x [${U.L}]</th></tr></thead><tbody>${er}${df}</tbody></table></div>`;
   }
   /* ── esfuerzos ── */
   const PN = { top: 'Fibra superior', na: 'Eje neutro', bottom: 'Fibra inferior' };
@@ -236,20 +257,21 @@
     ['#st-tbl', '#st-mohr', '#st-env'].forEach((s) => { $(s).hidden = false; });
     if (!b.sp) { sel.innerHTML = '<p class="hint">Defina una sección transversal válida en «Datos» (forma y dimensiones) para calcular esfuerzos.</p>'; ['#st-tbl', '#st-mohr', '#st-env'].forEach((s) => { $(s).hidden = true; }); return; }
     const L = res.L, x = clamp(cur.x == null ? L / 2 : cur.x, 0, L), eps = 1e-9 * L, atB = res.breakpoints.some((q) => Math.abs(q - x) <= eps), side = x >= L - eps ? -1 : 1;
-    const V = res.diagrams.V.at(x, side), M = res.diagrams.M.at(x, side), N = res.diagrams.N.at(x, side), T = res.diagrams.T.at(x, side), r = S.atSection(b.sp, V, M, N, T), pl = r.points[cur.pt], sy = b.sy;
-    sel.innerHTML = `<h2>Sección de análisis</h2><label class="f">Posición x <span class="u">m</span><input id="st-x" inputmode="decimal" value="${fmt(x, 3)}"></label><input type="range" id="st-r" min="0" max="${L}" step="${L / 400}" value="${x}" aria-label="Posición de la sección"><p class="hint">${atB ? 'Está sobre una carga o apoyo: se usan los valores justo a la derecha. ' : ''}Solicitaciones: V = ${fx(V)} kN · M = ${fx(M)} kN·m · N = ${fx(N)} kN · T = ${fx(T)} kN·m</p>`;
+    const sr = D.sres.diagrams, V = res.diagrams.V.at(x, side), M = res.diagrams.M.at(x, side), N = res.diagrams.N.at(x, side), T = res.diagrams.T.at(x, side), r = S.atSection(b.sp, sr.V.at(x, side), sr.M.at(x, side), sr.N.at(x, side), sr.T.at(x, side)), sy = b.syU, kk = U.fS;
+    for (const q of ['sN', 'sB', 'tV', 'tT']) r[q] *= kk; for (const pp of Object.values(r.points)) for (const q of ['sx', 'sy', 'tau', 'center', 'R', 's1', 's2', 'tmax', 'vm', 'tresca']) pp[q] *= kk; const pl = r.points[cur.pt];
+    sel.innerHTML = `<h2>Sección de análisis</h2><label class="f">Posición x <span class="u">${U.L}</span><input id="st-x" inputmode="decimal" value="${fmt(x, 3)}"></label><input type="range" id="st-r" min="0" max="${L}" step="${L / 400}" value="${x}" aria-label="Posición de la sección"><p class="hint">${atB ? 'Está sobre una carga o apoyo: se usan los valores justo a la derecha. ' : ''}Solicitaciones: V = ${fx(V)} ${U.F} · M = ${fx(M)} ${U.M} · N = ${fx(N)} ${U.F} · T = ${fx(T)} ${U.M}</p>`;
     const row = (k, p) => `<tr><td><b>${PN[k]}</b></td><td>${fx(p.sx)}</td><td>${fx(p.tau)}</td><td>${fx(p.s1)}</td><td>${fx(p.s2)}</td><td>${fx(p.tmax)}</td><td>${fx(p.vm)}</td><td>${sy > 0 ? fx(sy / Math.max(p.vm, 1e-12), 2) : '—'}</td></tr>`;
-    $('#st-tbl').innerHTML = `<h2>Esfuerzos en la sección (MPa)</h2><div class="kv"><span>Axial σ = N/A</span><b>${fx(r.sN)} MPa</b><span>Flexión σ = M·c/I (borde)</span><b>±${fx(Math.abs(r.sB))} MPa</b><span>Cortante τ = V·Q/(I·b) (eje neutro)</span><b>${fx(r.tV)} MPa</b><span>Torsión τ = T·r/J (superficie)</span><b>${fx(r.tT)} MPa</b></div>
+    $('#st-tbl').innerHTML = `<h2>Esfuerzos en la sección (${U.S})</h2><div class="kv"><span>Axial σ = N/A</span><b>${fx(r.sN)} ${U.S}</b><span>Flexión σ = M·c/I (borde)</span><b>±${fx(Math.abs(r.sB))} ${U.S}</b><span>Cortante τ = V·Q/(I·b) (eje neutro)</span><b>${fx(r.tV)} ${U.S}</b><span>Torsión τ = T·r/J (superficie)</span><b>${fx(r.tT)} ${U.S}</b></div>
       <div class="tw" style="margin-top:12px"><table><thead><tr><th>Punto</th><th>σ</th><th>τ</th><th>σ₁</th><th>σ₂</th><th>τmáx</th><th>σ von Mises</th><th>n</th></tr></thead><tbody>${Object.entries(r.points).map(([k, p]) => row(k, p)).join('')}</tbody></table></div><p class="hint">σ: normal total (axial + flexión; + tracción). τ: cortante + torsión (suma en valor absoluto, caso desfavorable). n = σy / σ von Mises.</p>`;
     $('#st-mohr').innerHTML = `<h2>Círculo de Mohr</h2><div class="sel">${Object.keys(PN).map((k) => `<button data-pt="${k}" role="radio" aria-checked="${cur.pt === k}">${PN[k]}</button>`).join('')}</div>${mohr(pl, Math.min(560, $('#st-mohr').clientWidth || 340))}
-      <div class="kv"><span>Esfuerzo principal σ₁</span><b>${fx(pl.s1)} MPa</b><span>Esfuerzo principal σ₂</span><b>${fx(pl.s2)} MPa</b><span>Cortante máximo τmáx = R</span><b>${fx(pl.tmax)} MPa</b><span>Ángulo de planos principales θp</span><b>${fx(pl.thetaP, 1)}°</b><span>von Mises</span><b>${fx(pl.vm)} MPa</b><span>Tresca (2τmáx)</span><b>${fx(pl.tresca)} MPa</b></div>`;
+      <div class="kv"><span>Esfuerzo principal σ₁</span><b>${fx(pl.s1)} ${U.S}</b><span>Esfuerzo principal σ₂</span><b>${fx(pl.s2)} ${U.S}</b><span>Cortante máximo τmáx = R</span><b>${fx(pl.tmax)} ${U.S}</b><span>Ángulo de planos principales θp</span><b>${fx(pl.thetaP, 1)}°</b><span>von Mises</span><b>${fx(pl.vm)} ${U.S}</b><span>Tresca (2τmáx)</span><b>${fx(pl.tresca)} ${U.S}</b></div>`;
     const e = D.env, xs = (o) => `x=${fmt(o.x, 2)} · ${o.pt === 'surf' ? 'superf.' : o.pt === 'na' ? 'E.N.' : o.pt === 'top' ? 'sup.' : o.pt === 'bottom' ? 'inf.' : 'borde'}`;
     const ns = (n) => (!isFinite(n) ? '—' : `<b class="${n >= 1 ? 'ok' : 'no'}">${fmt(n, 2)}${n >= 1 ? ' ✓' : ' ✗'}</b>`);
-    $('#st-env').innerHTML = `<h2>Esfuerzos críticos en toda la viga</h2><div class="tw"><table><thead><tr><th>Esfuerzo</th><th>MPa</th><th>Dónde [m]</th></tr></thead><tbody>
+    $('#st-env').innerHTML = `<h2>Esfuerzos críticos en toda la viga</h2><div class="tw"><table><thead><tr><th>Esfuerzo</th><th>${U.S}</th><th>Dónde [${U.L}]</th></tr></thead><tbody>
       <tr><td>Tracción máxima σ</td><td><b>${fx(e.sT.v)}</b></td><td>${xs(e.sT)}</td></tr><tr><td>Compresión máxima σ</td><td><b>${fx(e.sC.v)}</b></td><td>${xs(e.sC)}</td></tr>
       <tr><td>Flexión máx |σ| = |M|máx/S</td><td><b>${fx(Math.abs(e.sB.v))}</b></td><td>${xs(e.sB)}</td></tr><tr><td>Cortante por fuerza τ = VQ/Ib</td><td><b>${fx(e.tV.v)}</b></td><td>${xs(e.tV)}</td></tr>
       <tr><td>Cortante por torsión τ</td><td><b>${fx(e.tT.v)}</b></td><td>${xs(e.tT)}</td></tr><tr><td>von Mises máx</td><td><b>${fx(e.vm.v)}</b></td><td>${xs(e.vm)}</td></tr><tr><td>Tresca máx</td><td><b>${fx(e.tresca.v)}</b></td><td>${xs(e.tresca)}</td></tr></tbody></table></div>
-      <div class="kv"><span>Factor de seguridad (von Mises), σy = ${fmt(sy)} MPa</span>${ns(e.n)}<span>Factor de seguridad (Tresca)</span>${ns(e.nTresca)}${D.defl ? `<span>Deflexión máxima |δ|</span><b>${fx(Math.abs(D.defl.absMax[1]) * 1000, 3)} mm (L/${fmt(D.b.L * 1000 / Math.max(Math.abs(D.defl.absMax[1]) * 1000, 1e-12), 0)})</b>` : ''}</div>`;
+      <div class="kv"><span>Factor de seguridad (von Mises), σy = ${fmt(sy)} ${U.S}</span>${ns(e.n)}<span>Factor de seguridad (Tresca)</span>${ns(e.nTresca)}${D.defl ? `<span>Deflexión máxima |δ|</span><b>${fx(Math.abs(D.defl.absMax[1]) * DF, 3)} ${U.d} (L/${fmt(D.b.L / Math.max(Math.abs(D.defl.absMax[1]), 1e-300), 0)})</b>` : ''}</div>`;
   }
   function mohr(p, W) {
     const H = 250, pad = 38, c = p.center, R = Math.max(p.R, 1e-9), lo = Math.min(p.s2, 0, p.sx) - 0.15 * R, hi = Math.max(p.s1, 0, p.sx) + 0.15 * R, sc = Math.min((W - 2 * pad) / (hi - lo), (H - 2 * 44) / (2 * R * 1.15)), X = (s) => pad + (s - lo) * sc, cy = H / 2, Yy = (t) => cy + t * sc;
@@ -261,9 +283,9 @@
   /* ── cursor ── */
   function applyCursor() {
     const r = D && D.res; if (!r) return; const L = r.L, x = clamp(cur.x == null ? L / 2 : cur.x, 0, L);
-    $$('#p-diag svg[data-w]').forEach((s) => { const w = +s.dataset.w, px = +s.dataset.ml + x / L * (w - s.dataset.ml - s.dataset.mr), g = $('.xh', s); if (!g) return; g.setAttribute('visibility', 'visible'); const ln = $('line', g); ln.setAttribute('x1', px); ln.setAttribute('x2', px); const dot = $('.xd', g); if (dot) { const k = s.dataset.k, v = k === 'δ' ? (D.defl ? D.defl.at(x) * 1000 : 0) : r.diagrams[k].at(x, x >= L * (1 - 1e-9) ? -1 : 1); dot.setAttribute('cx', px); dot.setAttribute('cy', +s.dataset.y0 - v * s.dataset.ys); } });
+    $$('#p-diag svg[data-w]').forEach((s) => { const w = +s.dataset.w, px = +s.dataset.ml + x / L * (w - s.dataset.ml - s.dataset.mr), g = $('.xh', s); if (!g) return; g.setAttribute('visibility', 'visible'); const ln = $('line', g); ln.setAttribute('x1', px); ln.setAttribute('x2', px); const dot = $('.xd', g); if (dot) { const k = s.dataset.k, v = k === 'δ' ? (D.defl ? D.defl.at(x) * DF : 0) : r.diagrams[k].at(x, x >= L * (1 - 1e-9) ? -1 : 1); dot.setAttribute('cx', px); dot.setAttribute('cy', +s.dataset.y0 - v * s.dataset.ys); } });
     const tol = 1e-9 * L, atB = r.breakpoints.some((q) => Math.abs(q - x) <= tol), cell = (k, c, u) => { const d = r.diagrams[k]; let t; if (atB) { const a = d.at(x, -1), b2 = d.at(x, 1); t = Math.abs(a - b2) > Math.max(d.tol * 10, 1e-12) ? `${fmt(a)}→${fmt(b2)}` : fmt(b2); } else t = fmt(d.at(x, 1)); return `<div style="--c:${c}"><small>${k}</small>${t}</div>`; };
-    $('#readout').innerHTML = `<div><small>x</small>${fmt(x, 3)} m</div>${cell('V', 'var(--cv)')}${cell('M', 'var(--cm)')}${cell('N', 'var(--cn)')}${cell('T', 'var(--ct)')}<div style="--c:var(--cw)"><small>δ mm</small>${D.defl ? fmt(D.defl.at(x) * 1000, 3) : '—'}</div>`;
+    $('#readout').innerHTML = `<div><small>x</small>${fmt(x, 3)} ${U.L}</div>${cell('V', 'var(--cv)')}${cell('M', 'var(--cm)')}${cell('N', 'var(--cn)')}${cell('T', 'var(--ct)')}<div style="--c:var(--cw)"><small>δ ${U.d}</small>${D.defl ? fmt(D.defl.at(x) * DF, 3) : '—'}</div>`;
   }
   /* ── exportación ── */
   const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
@@ -272,16 +294,16 @@
     const svgs = $$('#sk svg, #g-V svg, #g-M svg, #g-N svg, #g-T svg, #g-W svg'), cs = getComputedStyle(document.documentElement), W = 900, light = { '--ink': '#0f172a', '--ink2': '#475569', '--sf': '#ffffff', '--beam': '#cbd5e1', '--edge': '#334155', '--grid': '#e8edf3', '--axis': '#64748b', '--cv': '#2563eb', '--cm': '#dc2626', '--cn': '#059669', '--ct': '#9333ea', '--cw': '#0891b2', '--load': '#d9480f', '--react': '#0b7285' };
     void cs; let y = 56, out = ''; const b = D.b;
     for (const s of svgs) { const w = +s.getAttribute('width'), h = +s.getAttribute('height'), sc = (W - 20) / w; let inner = s.innerHTML.replace(/var\((--[a-z0-9]+)\)/g, (m, v) => light[v] || '#000'); inner = inner.replace(/visibility="hidden"/g, 'visibility="hidden"').replace(/<g class="xh"[^]*?<\/g>/g, ''); out += `<g transform="translate(10,${y}) scale(${sc})">${inner}</g>`; y += h * sc + 6; }
-    const H = Math.ceil(y + 10), svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/><text x="12" y="26" style="font:700 18px system-ui;fill:#0f172a">ResMat · ${esc(pre(st.pre).name)} · L = ${fmt(b.L)} m</text><text x="12" y="46" style="font:12px system-ui;fill:#475569">Sección: ${esc(S.SECTIONS[st.sec.type].name)} · E = ${esc(st.E)} MPa · σy = ${esc(st.sy)} MPa</text>${out}</svg>`;
+    const H = Math.ceil(y + 10), svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/><text x="12" y="26" style="font:700 18px system-ui;fill:#0f172a">ResMat · ${esc(pre(st.pre).name)} · L = ${fmt(b.L)} m</text><text x="12" y="46" style="font:12px system-ui;fill:#475569">Sección: ${esc(S.SECTIONS[st.sec.type].name)} · E = ${esc(st.E)} ${U.S} · σy = ${esc(st.sy)} ${U.S}</text>${out}</svg>`;
     const img = new Image(), url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
     img.onload = () => { const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); c.toBlob((bl) => dl(bl, `resmat-${stamp()}.png`)); };
     img.src = url;
   }
   function exportCsv() {
-    const r = D.res, rows = [['ResMat'], ['Apoyo', 'x [m]', 'Ry [kN]', 'Rx [kN]', 'M [kN·m]', 'T [kN·m]']]; r.supports.forEach((s) => rows.push([s.type, s.x, s.ry, s.rx, s.mz, s.rt])); rows.push([], ['x [m]', 'V [kN]', 'M [kN·m]', 'N [kN]', 'T [kN·m]', 'δ [mm]']);
+    const r = D.res, rows = [['ResMat'], ['Apoyo', `x [${U.L}]`, `Ry [${U.F}]`, `Rx [${U.F}]`, `M [${U.M}]`, `T [${U.M}]`]]; r.supports.forEach((s) => rows.push([s.type, s.x, s.ry, s.rx, s.mz, s.rt])); rows.push([], [`x [${U.L}]`, `V [${U.F}]`, `M [${U.M}]`, `N [${U.F}]`, `T [${U.M}]`, `δ [${U.d}]`]);
     const xs = new Set(); for (let i = 0; i <= 100; i++) xs.add(r.L * i / 100); r.breakpoints.forEach((q) => xs.add(q));
-    Array.from(xs).sort((a, c) => a - c).forEach((x) => { const sd = x >= r.L ? -1 : 1; rows.push([x, ...['V', 'M', 'N', 'T'].map((k) => r.diagrams[k].at(x, sd)), D.defl ? D.defl.at(x) * 1000 : '']); });
-    if (D.env) { rows.push([], ['Esfuerzo crítico', 'MPa', 'x [m]'], ['σ tracción máx', D.env.sT.v, D.env.sT.x], ['σ compresión máx', D.env.sC.v, D.env.sC.x], ['τ por cortante máx', D.env.tV.v, D.env.tV.x], ['τ por torsión máx', D.env.tT.v, D.env.tT.x], ['von Mises máx', D.env.vm.v, D.env.vm.x], ['Factor de seguridad', D.env.n]); }
+    Array.from(xs).sort((a, c) => a - c).forEach((x) => { const sd = x >= r.L ? -1 : 1; rows.push([x, ...['V', 'M', 'N', 'T'].map((k) => r.diagrams[k].at(x, sd)), D.defl ? D.defl.at(x) * U.fL * U.df : '']); });
+    if (D.env) { rows.push([], ['Esfuerzo crítico', U.S, `x [${U.L}]`], ['σ tracción máx', D.env.sT.v, D.env.sT.x], ['σ compresión máx', D.env.sC.v, D.env.sC.x], ['τ por cortante máx', D.env.tV.v, D.env.tV.x], ['τ por torsión máx', D.env.tT.v, D.env.tT.x], ['von Mises máx', D.env.vm.v, D.env.vm.x], ['Factor de seguridad', D.env.n]); }
     const d = SEP === ',' ? ';' : ',', f = (v) => (v == null || v === '' ? '' : typeof v === 'number' ? String(+v.toPrecision(10)).replace('.', SEP) : /[;,"]/.test(v) ? `"${v}"` : v);
     dl(new Blob(['﻿' + rows.map((r2) => r2.map(f).join(d)).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `resmat-${stamp()}.csv`);
   }
@@ -291,11 +313,13 @@
   function init() {
     const style = $('meta[name=theme-color]'); void style;
     $$('.tabs button').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
-    $('#presets').onclick = (e) => { const b = e.target.closest('[data-pre]'); if (!b) return; st.pre = b.dataset.pre; cur.user = false; renderForms(); compute(); };
+    $('#presets').onclick = (e) => { const b = e.target.closest('[data-pre]'); if (!b) return; st.pre = b.dataset.pre; st.sup = presetSup(b.dataset.pre); cur.user = false; renderForms(); compute(); };
+    $('#sups').onclick = (e) => { const d = e.target.closest('[data-delsup]'); if (!d) return; const snap = JSON.stringify(st); st.sup = st.sup.filter((q) => q.id !== d.dataset.delsup); st.pre = 'custom'; renderForms(); compute(); toast('Apoyo eliminado', { l: 'Deshacer', f: () => { st = JSON.parse(snap); setU(); renderForms(); compute(); } }); };
+    $('#add-sup').onclick = () => { st.sup.push({ id: uid(), type: 'roller', x: 'L/2' }); st.pre = 'custom'; renderForms(); compute(); };
     $('#adds').onclick = (e) => { const b = e.target.closest('[data-add]'); if (!b) return; const l = NEW[b.dataset.add](); l.id = uid(); st.loads.push(l); renderForms(); compute(); };
     $('#loads').onclick = (e) => { const d = e.target.closest('[data-del]'); if (d) { const snap = JSON.stringify(st); st.loads = st.loads.filter((l) => l.id !== d.dataset.del); renderForms(); compute(); toast('Carga eliminada', { l: 'Deshacer', f: () => { st = JSON.parse(snap); renderForms(); compute(); } }); return; } const s = e.target.closest('.seg button'); if (!s) return; const l = st.loads.find((q) => q.id === s.dataset.id); if (!l) return; l[s.dataset.k] = s.dataset.v === 'true' ? true : s.dataset.v === 'false' ? false : s.dataset.v; renderForms(); compute(); };
-    document.addEventListener('input', (e) => { const t = e.target; if (t.id === 'in-L') { st.L = t.value; later(); } else if (t.id === 'in-E') { st.E = t.value; later(); } else if (t.id === 'in-sy') { st.sy = t.value; later(); } else if (t.id === 'st-r') { cur.x = +t.value; cur.user = true; applyCursor(); renderStress(); } else if (t.id === 'st-x') { const v = expr(t.value, D.b.L); if (Number.isFinite(v)) { cur.x = clamp(v, 0, D.b.L); cur.user = true; applyCursor(); const r = $('#st-r'); if (r) r.value = cur.x; } } else if (t.dataset && t.dataset.id) { if (t.dataset.id === 'sec') st.sec.d[t.dataset.k] = t.value; else { const l = st.loads.find((q) => q.id === t.dataset.id); if (l) l[t.dataset.k] = t.value; } later(); } });
-    document.addEventListener('change', (e) => { const t = e.target; if (t.id === 'tors') { st.tors = t.checked; compute(); } else if (t.id === 'sec-type') { st.sec.type = t.value; const d = {}; S.SECTIONS[t.value].dims.forEach(([k, , v]) => { d[k] = String(v); }); st.sec.d = d; renderForms(); compute(); } else if (t.id === 'st-x') { renderStress(); } });
+    document.addEventListener('input', (e) => { const t = e.target; if (t.id === 'in-L') { st.L = t.value; later(); } else if (t.id === 'in-E') { st.E = t.value; later(); } else if (t.id === 'in-sy') { st.sy = t.value; later(); } else if (t.id === 'st-r') { cur.x = +t.value; cur.user = true; applyCursor(); renderStress(); } else if (t.id === 'st-x') { const v = expr(t.value, D.b.L); if (Number.isFinite(v)) { cur.x = clamp(v, 0, D.b.L); cur.user = true; applyCursor(); const r = $('#st-r'); if (r) r.value = cur.x; } } else if (t.dataset && t.dataset.id) { if (t.dataset.id === 'sec') st.sec.d[t.dataset.k] = t.value; else { const l = st.loads.find((q) => q.id === t.dataset.id) || st.sup.find((q) => q.id === t.dataset.id); if (l) { l[t.dataset.k] = t.value; if (st.sup.includes(l)) st.pre = 'custom'; } } later(); } });
+    document.addEventListener('change', (e) => { const t = e.target; if (t.id.startsWith('u-')) { const o = Object.assign({}, st.units); st.units[t.id.slice(2)] = t.value; convert(o, st.units); setU(); renderForms(); compute(); } else if (t.dataset.sid) { const q = st.sup.find((z) => z.id === t.dataset.sid); if (q) { q.type = t.value; st.pre = 'custom'; renderForms(); compute(); } } else if (t.id === 'tors') { st.tors = t.checked; compute(); } else if (t.id === 'sec-type') { st.sec.type = t.value; const d = {}; S.SECTIONS[t.value].dims.forEach(([k, , v]) => { d[k] = String(v); }); st.sec.d = d; renderForms(); compute(); } else if (t.id === 'st-x') { renderStress(); } });
     $('#p-stress').onclick = (e) => { const b = e.target.closest('[data-pt]'); if (b) { cur.pt = b.dataset.pt; renderStress(); } };
     document.addEventListener('focusin', (e) => { if (e.target.matches('input[data-id],#in-L,#in-E,#in-sy')) setTimeout(() => { try { e.target.select(); } catch (er) { /* noop */ } }, 0); });
     let drag = null; const mv = (s, e) => { if (!D.res) return; const r = s.getBoundingClientRect(), k = +s.dataset.w / r.width, w = +s.dataset.w, ml = +s.dataset.ml, pw = w - ml - s.dataset.mr; let x = clamp(((e.clientX - r.left) * k - ml) / pw * D.res.L, 0, D.res.L); for (const q of D.res.breakpoints) if (Math.abs((q - x) / D.res.L * pw) <= 7) { x = q; break; } cur.x = x; cur.user = true; applyCursor(); };
@@ -303,10 +327,10 @@
     dp.addEventListener('pointermove', (e) => { if (drag) mv(drag, e); else if (e.pointerType === 'mouse') { const s = e.target.closest('svg[data-w]'); if (s) mv(s, e); } }); dp.addEventListener('pointerup', () => { drag = null; }); dp.addEventListener('pointercancel', () => { drag = null; });
     $('#b-ex').onclick = () => $('#d-ex').showModal(); $('#b-dl').onclick = () => { if (!D.res) { toast('Corrija los datos para descargar.'); return; } $('#d-dl').showModal(); };
     $('#ex-list').innerHTML = EXAMPLES.map((x, i) => `<button class="ex" data-i="${i}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></button>`).join('');
-    $('#ex-list').onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; st = EXAMPLES[+b.dataset.i][2](); st.loads.forEach((l) => { l.id = uid(); }); cur.user = false; $('#d-ex').close(); renderForms(); compute(); setTab('diag'); };
+    $('#ex-list').onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; st = EXAMPLES[+b.dataset.i][2](); st.sup = presetSup(st.pre); st.loads.forEach((l) => { l.id = uid(); }); setU(); cur.user = false; $('#d-ex').close(); renderForms(); compute(); setTab('diag'); };
     $('#d-dl').onclick = (e) => { const b = e.target.closest('[data-x]'); if (!b) return; $('#d-dl').close(); if (b.dataset.x === 'png') exportPng(); else if (b.dataset.x === 'csv') exportCsv(); else setTimeout(() => window.print(), 80); };
     $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) d.close(); else { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } }));
-    $('#b-reset').onclick = () => { const snap = JSON.stringify(st); st = base(); cur.user = false; renderForms(); compute(); toast('Datos limpiados', { l: 'Deshacer', f: () => { st = JSON.parse(snap); st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); renderForms(); compute(); } }); };
+    $('#b-reset').onclick = () => { const snap = JSON.stringify(st), un = st.units; st = base(); st.units = un; cur.user = false; renderForms(); compute(); toast('Datos limpiados', { l: 'Deshacer', f: () => { st = JSON.parse(snap); st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); renderForms(); compute(); } }); };
     if ('ResizeObserver' in window) { let lw = 0; new ResizeObserver(() => { const w = $('#sk').clientWidth + $('#prev').clientWidth; if (w && w !== lw) { lw = w; renderPrev(); renderDiag(); renderStress(); } }).observe(document.body); }
     renderForms(); compute();
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

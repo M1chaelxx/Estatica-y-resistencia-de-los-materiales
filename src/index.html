@@ -32,8 +32,9 @@
     <div class="card sticky"><div id="prev"></div></div>
     <div class="card"><h2>Viga y apoyos</h2>
       <div id="presets" class="presets"></div>
-      <label class="f">Longitud total L <span class="u">m</span><input id="in-L" inputmode="decimal" autocomplete="off"></label>
+      <label class="f">Longitud total L <span class="u" id="t-L">m</span><input id="in-L" inputmode="decimal" autocomplete="off"></label>
       <p class="hint">Las posiciones aceptan expresiones: <code>L/2</code>, <code>2L/3</code>, <code>L-1,5</code>.</p>
+      <div class="subh"><h3>Apoyos (elija tipo y posición)</h3><button id="add-sup" class="mini">+ Agregar</button></div><div id="sups"></div>
       <label class="sw"><input type="checkbox" id="tors"> Los apoyos impiden el giro por torsión</label>
     </div>
     <div class="card"><h2>Cargas</h2>
@@ -42,14 +43,15 @@
       </div>
       <div id="loads"></div><p id="noload" class="hint">Agregue cargas con los botones de arriba.</p>
     </div>
+    <div class="card"><h2>Unidades</h2><div class="grid2"><label class="f">Fuerza<select id="u-F"></select></label><label class="f">Longitud de la viga<select id="u-L"></select></label><label class="f">Dimensiones de la sección<select id="u-sl"></select></label><label class="f">Esfuerzos y módulo E<select id="u-S"></select></label></div><p class="hint">Al cambiar de unidades, los valores numéricos ya escritos se convierten automáticamente.</p></div>
     <div class="card"><h2>Sección transversal y material</h2>
       <label class="f">Forma de la sección<select id="sec-type"></select></label>
       <div id="sec-dims" class="grid2"></div>
       <div class="grid2">
-        <label class="f">Módulo de elasticidad E <span class="u">MPa</span><input id="in-E" inputmode="decimal"></label>
-        <label class="f">Esfuerzo de fluencia σy <span class="u">MPa</span><input id="in-sy" inputmode="decimal"></label>
+        <label class="f">Módulo de elasticidad E <span class="u" id="t-E">MPa</span><input id="in-E" inputmode="decimal"></label>
+        <label class="f">Esfuerzo de fluencia σy <span class="u" id="t-sy">MPa</span><input id="in-sy" inputmode="decimal"></label>
       </div>
-      <p class="hint">Dimensiones en mm. Acero típico: E = 200 000 MPa, σy = 250 MPa. Fuerzas en kN, momentos en kN·m, longitudes en m.</p>
+      <p class="hint">Acero típico: E = 200 000 MPa, σy = 250 MPa (se convierten al cambiar la unidad).</p>
       <div id="secprops" class="props"></div>
     </div>
   </section>
