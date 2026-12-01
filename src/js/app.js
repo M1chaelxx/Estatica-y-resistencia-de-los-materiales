@@ -69,6 +69,7 @@
   const KEY = 'resmat2.state';
   let st; try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) { st = null; }
   if (!st || !st.sec || !Array.isArray(st.loads)) { st = base(); st.loads = mkLoads([{ k: 'point' }]); }
+  if (!st.flip) st.flip = {};
   let D = null; const cur = { x: null, user: false, pt: 'top' };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* noop */ } };
   if (!st.units) st.units = dunits(); if (!st.sup) st.sup = presetSup(st.pre); st.sup.forEach((q) => { if (!q.id) q.id = uid(); });
@@ -172,17 +173,17 @@
   /** Diagrama genérico. pts: polilínea [x,y]. marks: [{x, v, txt}]. */
   function chart(key, color, name, unit, pts, marks, W, kind, H0 = 170) {
     const L = D.b.L, pw = W - ML - MR, X = (x) => ML + x / L * pw, vs = pts.map((p) => p[1]), mx = Math.max(0, ...vs), mn = Math.min(0, ...vs), zero = Math.max(Math.abs(mx), Math.abs(mn)) < 1e-12, H = zero ? 80 : H0, top = 28, bot = 22, ph = H - top - bot;
-    const lo = zero ? -1 : mn, hi = zero ? 1 : mx, rp = !zero && hi > 0 ? 24 : 8, rn = !zero && lo < 0 ? 26 : 8, ys = (ph - rp - rn) / (hi - lo), Y = (v) => top + rp + (hi - v) * ys, y0 = Y(0);
-    let o = `<circle cx="14" cy="15" r="4.5" style="fill:${color}"/><text x="24" y="19" style="font:700 12.5px system-ui;fill:var(--ink)">${esc(key)} · ${esc(name)} <tspan style="font-weight:500;fill:var(--ink2)" dx="5">[${esc(unit)}]</tspan></text>`;
+    const lo = zero ? -1 : mn, hi = zero ? 1 : mx, rp = !zero && hi > 0 ? 24 : 8, rn = !zero && lo < 0 ? 26 : 8, inv = !!(st.flip && st.flip[key]), rt = inv ? rn : rp, rb = inv ? rp : rn, ys = (ph - rt - rb) / (hi - lo), Y = (v) => (inv ? top + rt + (v - lo) * ys : top + rt + (hi - v) * ys), y0 = Y(0);
+    let o = `<circle cx="14" cy="15" r="4.5" style="fill:${color}"/><text x="24" y="19" style="font:700 12.5px system-ui;fill:var(--ink)">${esc(key)} · ${esc(name)} <tspan style="font-weight:500;fill:var(--ink2)" dx="5">[${esc(unit)}]${inv ? ' · + hacia abajo' : ''}</tspan></text>`;
     if (!zero) { const tk = niceTicks(lo - rn / ys, hi + rp / ys, 4); if (tk.t) tk.t.forEach((v) => { const y = Y(v); if (y < top || y > top + ph) return; o += `<line x1="${ML}" y1="${r1(y)}" x2="${W - MR}" y2="${r1(y)}" style="stroke:var(--grid)"/><text x="${ML - 6}" y="${r1(y + 3.5)}" text-anchor="end" style="font:10px system-ui;fill:var(--ink2)">${Math.abs(v) >= 1e4 ? fmt(v / 1e3, 1) + 'k' : fmt(v, tk.dec)}</text>`; }); D.res.breakpoints.forEach((x) => { if (x > 1e-9 * L && x < L * (1 - 1e-9)) o += `<line x1="${r1(X(x))}" y1="${top}" x2="${r1(X(x))}" y2="${top + ph}" style="stroke:var(--axis);opacity:.35;stroke-dasharray:2 4"/>`; }); }
     const tx = niceTicks(0, L, Math.max(3, Math.min(8, Math.round(pw / 70)))); (tx.t || []).forEach((v, i) => { const lst = i === tx.t.length - 1 && Math.abs(v - L) < 1e-9 * L; o += `<text x="${r1(Math.min(X(v), W - 14))}" y="${H - 6}" text-anchor="middle" style="font:10px system-ui;fill:var(--ink2)">${fmt(v, tx.dec)}${lst ? ' ' + U.L : ''}</text><line x1="${r1(X(v))}" x2="${r1(X(v))}" y1="${r1(y0 - 3)}" y2="${r1(y0 + 3)}" style="stroke:var(--axis)"/>`; });
     o += `<line x1="${ML}" y1="${r1(y0)}" x2="${W - MR}" y2="${r1(y0)}" style="stroke:var(--axis);stroke-width:1.3"/>`;
     if (zero) o += `<text x="${r1(ML + pw / 2)}" y="${r1(y0 - 9)}" text-anchor="middle" style="font:11.5px system-ui;fill:var(--ink2)">${kind} = 0 en toda la viga</text>`;
     else { const d = pts.map((p, i) => `${i ? 'L' : 'M'}${r1(X(p[0]))},${r1(Y(p[1]))}`).join(''); o += `<path d="${d}L${r1(X(L))},${r1(y0)}L${r1(X(0))},${r1(y0)}Z" style="fill:${color};fill-opacity:.15"/><path d="${d}" style="fill:none;stroke:${color};stroke-width:2.1;stroke-linejoin:round"/>`;
-      const used = []; marks.forEach((m) => { const cx = X(m.x), cy = Y(m.v), t1 = fmt(m.v, 2), t2 = ` (${m.txt})`, w = tw(t1, 11.5) * 1.07 + tw(t2, 10); let lx = cx, an = 'middle'; if (cx - w / 2 < ML + 2) { an = 'start'; lx = Math.max(cx - 5, ML + 2); } else if (cx + w / 2 > W - 4) { an = 'end'; lx = Math.min(cx + 5, W - 4); } const yt = m.v > 0 ? cy - 11 : cy + 19, x1 = an === 'middle' ? lx - w / 2 : an === 'start' ? lx : lx - w;
+      const used = []; marks.forEach((m) => { const cx = X(m.x), cy = Y(m.v), t1 = fmt(m.v, 2), t2 = ` (${m.txt})`, w = tw(t1, 11.5) * 1.07 + tw(t2, 10); let lx = cx, an = 'middle'; if (cx - w / 2 < ML + 2) { an = 'start'; lx = Math.max(cx - 5, ML + 2); } else if (cx + w / 2 > W - 4) { an = 'end'; lx = Math.min(cx + 5, W - 4); } const yt = (inv ? m.v < 0 : m.v > 0) ? cy - 11 : cy + 19, x1 = an === 'middle' ? lx - w / 2 : an === 'start' ? lx : lx - w;
         o += `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="5" style="fill:${color};stroke:var(--sf);stroke-width:2"/>`; if (used.some((u) => x1 < u[1] && x1 + w > u[0] && Math.abs(yt - u[2]) < 13)) return; used.push([x1, x1 + w, yt]); o += `<text x="${r1(lx)}" y="${r1(yt)}" text-anchor="${an}" style="font:700 11.5px system-ui;fill:${color};paint-order:stroke;stroke:var(--sf);stroke-width:3px">${esc(t1)}<tspan style="font:500 10px system-ui;fill:var(--ink2)">${esc(t2)}</tspan></text>`; }); }
     o += `<g class="xh" visibility="hidden"><line class="xl" x1="-50" x2="-50" y1="${top - 2}" y2="${top + ph}" style="stroke:var(--ink);stroke-dasharray:3 3;opacity:.65"/><circle class="xd" cx="-50" cy="${r1(y0)}" r="4.5" style="fill:var(--sf);stroke:${color};stroke-width:2.2"/></g>`;
-    return SV(o, W, H, `data-ml="${ML}" data-mr="${MR}" data-w="${W}" data-y0="${r1(y0)}" data-ys="${ys}" data-k="${key}" role="img" aria-label="${esc(name)}"`);
+    return SV(o, W, H, `data-ml="${ML}" data-mr="${MR}" data-w="${W}" data-y0="${r1(y0)}" data-ys="${ys}" data-inv="${inv ? 1 : 0}" data-k="${key}" role="img" aria-label="${esc(name)}"`);
   }
   const posTxt = (g) => (g.b - g.a < 1e-9 * D.b.L ? `x=${fmt(g.a, 2)}` : `x=${fmt(g.a, 2)}–${fmt(g.b, 2)}`);
   const dgMarks = (d) => { const o = [], s = d.scale * 1e-9; if (d.max.value > s) d.max.at.slice(0, 3).forEach((g) => o.push({ x: (g.a + g.b) / 2, v: d.max.value, txt: posTxt(g) })); if (d.min.value < -s) d.min.at.slice(0, 3).forEach((g) => o.push({ x: (g.a + g.b) / 2, v: d.min.value, txt: posTxt(g) })); return o; };
@@ -236,12 +237,13 @@
     $('#msg').innerHTML = m; $('#msg2').innerHTML = m;
     ['#readout', '#g-V', '#g-M', '#g-N', '#g-T', '#g-W', '#tbl'].forEach((s) => { $(s).hidden = !res; });
     host.innerHTML = b.ok && b.sups.length ? sketch(W, true) : ''; if (!res) return;
-    for (const k of ['V', 'M', 'N', 'T']) { const d = res.diagrams[k]; $('#g-' + k).innerHTML = chart(k, NAMES[k][1], NAMES[k][0], unitOf(k), d.polyline(), dgMarks(d), W, k); }
+    for (const k of ['V', 'M', 'N', 'T']) { const d = res.diagrams[k]; $('#g-' + k).innerHTML = chart(k, NAMES[k][1], NAMES[k][0], unitOf(k), d.polyline(), dgMarks(d), W, k) + flipBtn(k); }
     const gw = $('#g-W');
-    if (D.defl) { const pts = D.defl.points.map((p) => [p[0], p[1] * DF]), dm = D.defl, mk = []; const a = dm.max, c = dm.min; if (a[1] > 1e-9) mk.push({ x: a[0], v: a[1] * DF, txt: `x=${fmt(a[0], 2)}` }); if (c[1] < -1e-9) mk.push({ x: c[0], v: c[1] * DF, txt: `x=${fmt(c[0], 2)}` }); gw.innerHTML = chart('δ', 'var(--cw)', 'Deflexión (+ hacia arriba)', U.d, pts, mk, W, 'δ'); gw.hidden = false; }
+    if (D.defl) { const pts = D.defl.points.map((p) => [p[0], p[1] * DF]), dm = D.defl, mk = []; const a = dm.max, c = dm.min; if (a[1] > 1e-9) mk.push({ x: a[0], v: a[1] * DF, txt: `x=${fmt(a[0], 2)}` }); if (c[1] < -1e-9) mk.push({ x: c[0], v: c[1] * DF, txt: `x=${fmt(c[0], 2)}` }); gw.innerHTML = chart('δ', 'var(--cw)', 'Deflexión (+ hacia arriba)', U.d, pts, mk, W, 'δ') + flipBtn('δ'); gw.hidden = false; }
     else { gw.innerHTML = D.b.sp ? '<p class="hint" style="padding:12px">La deflexión no se calcula en vigas con rótulas.</p>' : '<p class="hint" style="padding:12px">Defina una sección y material válidos para ver la deflexión.</p>'; }
     $('#tbl').innerHTML = tables(); applyCursor();
   }
+  const flipBtn = (k) => `<button class="flip" data-flip="${k}" title="Invertir el sentido positivo de este gráfico" aria-label="Invertir sentido del gráfico ${k}">⇅ Invertir</button>`;
   function tables() {
     const r = D.res, nm = { pin: 'Articulado', roller: 'Rodillo', fixed: 'Empotrado', guided: 'Deslizante' }, v = (x) => (x == null ? '<span style="color:var(--ink2)">—</span>' : fx(x));
     const rows = r.supports.map((s) => `<tr><td><b>${nm[s.type]}</b></td><td>${fx(s.x)}</td><td>${v(s.ry)}</td><td>${v(s.rx)}</td><td>${v(s.mz)}</td><td>${v(s.rt)}</td></tr>`).join('');
@@ -283,7 +285,7 @@
   /* ── cursor ── */
   function applyCursor() {
     const r = D && D.res; if (!r) return; const L = r.L, x = clamp(cur.x == null ? L / 2 : cur.x, 0, L);
-    $$('#p-diag svg[data-w]').forEach((s) => { const w = +s.dataset.w, px = +s.dataset.ml + x / L * (w - s.dataset.ml - s.dataset.mr), g = $('.xh', s); if (!g) return; g.setAttribute('visibility', 'visible'); const ln = $('line', g); ln.setAttribute('x1', px); ln.setAttribute('x2', px); const dot = $('.xd', g); if (dot) { const k = s.dataset.k, v = k === 'δ' ? (D.defl ? D.defl.at(x) * DF : 0) : r.diagrams[k].at(x, x >= L * (1 - 1e-9) ? -1 : 1); dot.setAttribute('cx', px); dot.setAttribute('cy', +s.dataset.y0 - v * s.dataset.ys); } });
+    $$('#p-diag svg[data-w]').forEach((s) => { const w = +s.dataset.w, px = +s.dataset.ml + x / L * (w - s.dataset.ml - s.dataset.mr), g = $('.xh', s); if (!g) return; g.setAttribute('visibility', 'visible'); const ln = $('line', g); ln.setAttribute('x1', px); ln.setAttribute('x2', px); const dot = $('.xd', g); if (dot) { const k = s.dataset.k, v = k === 'δ' ? (D.defl ? D.defl.at(x) * DF : 0) : r.diagrams[k].at(x, x >= L * (1 - 1e-9) ? -1 : 1); dot.setAttribute('cx', px); dot.setAttribute('cy', s.dataset.inv === '1' ? +s.dataset.y0 + v * s.dataset.ys : +s.dataset.y0 - v * s.dataset.ys); } });
     const tol = 1e-9 * L, atB = r.breakpoints.some((q) => Math.abs(q - x) <= tol), cell = (k, c, u) => { const d = r.diagrams[k]; let t; if (atB) { const a = d.at(x, -1), b2 = d.at(x, 1); t = Math.abs(a - b2) > Math.max(d.tol * 10, 1e-12) ? `${fmt(a)}→${fmt(b2)}` : fmt(b2); } else t = fmt(d.at(x, 1)); return `<div style="--c:${c}"><small>${k}</small>${t}</div>`; };
     $('#readout').innerHTML = `<div><small>x</small>${fmt(x, 3)} ${U.L}</div>${cell('V', 'var(--cv)')}${cell('M', 'var(--cm)')}${cell('N', 'var(--cn)')}${cell('T', 'var(--ct)')}<div style="--c:var(--cw)"><small>δ ${U.d}</small>${D.defl ? fmt(D.defl.at(x) * DF, 3) : '—'}</div>`;
   }
@@ -323,14 +325,15 @@
     $('#p-stress').onclick = (e) => { const b = e.target.closest('[data-pt]'); if (b) { cur.pt = b.dataset.pt; renderStress(); } };
     document.addEventListener('focusin', (e) => { if (e.target.matches('input[data-id],#in-L,#in-E,#in-sy')) setTimeout(() => { try { e.target.select(); } catch (er) { /* noop */ } }, 0); });
     let drag = null; const mv = (s, e) => { if (!D.res) return; const r = s.getBoundingClientRect(), k = +s.dataset.w / r.width, w = +s.dataset.w, ml = +s.dataset.ml, pw = w - ml - s.dataset.mr; let x = clamp(((e.clientX - r.left) * k - ml) / pw * D.res.L, 0, D.res.L); for (const q of D.res.breakpoints) if (Math.abs((q - x) / D.res.L * pw) <= 7) { x = q; break; } cur.x = x; cur.user = true; applyCursor(); };
-    const dp = $('#p-diag'); dp.addEventListener('pointerdown', (e) => { const s = e.target.closest('svg[data-w]'); if (!s) return; drag = s; try { s.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } mv(s, e); });
+    const dp = $('#p-diag'); dp.addEventListener('click', (e) => { const f = e.target.closest('[data-flip]'); if (!f) return; st.flip[f.dataset.flip] = !st.flip[f.dataset.flip]; save(); renderDiag(); });
+     dp.addEventListener('pointerdown', (e) => { const s = e.target.closest('svg[data-w]'); if (!s) return; drag = s; try { s.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } mv(s, e); });
     dp.addEventListener('pointermove', (e) => { if (drag) mv(drag, e); else if (e.pointerType === 'mouse') { const s = e.target.closest('svg[data-w]'); if (s) mv(s, e); } }); dp.addEventListener('pointerup', () => { drag = null; }); dp.addEventListener('pointercancel', () => { drag = null; });
     $('#b-ex').onclick = () => $('#d-ex').showModal(); $('#b-dl').onclick = () => { if (!D.res) { toast('Corrija los datos para descargar.'); return; } $('#d-dl').showModal(); };
     $('#ex-list').innerHTML = EXAMPLES.map((x, i) => `<button class="ex" data-i="${i}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></button>`).join('');
     $('#ex-list').onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; st = EXAMPLES[+b.dataset.i][2](); st.sup = presetSup(st.pre); st.loads.forEach((l) => { l.id = uid(); }); setU(); cur.user = false; $('#d-ex').close(); renderForms(); compute(); setTab('diag'); };
     $('#d-dl').onclick = (e) => { const b = e.target.closest('[data-x]'); if (!b) return; $('#d-dl').close(); if (b.dataset.x === 'png') exportPng(); else if (b.dataset.x === 'csv') exportCsv(); else setTimeout(() => window.print(), 80); };
     $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) d.close(); else { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } }));
-    $('#b-reset').onclick = () => { const snap = JSON.stringify(st), un = st.units; st = base(); st.units = un; cur.user = false; renderForms(); compute(); toast('Datos limpiados', { l: 'Deshacer', f: () => { st = JSON.parse(snap); st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); renderForms(); compute(); } }); };
+    $('#b-reset').onclick = () => { const snap = JSON.stringify(st), un = st.units, fl = st.flip; st = base(); st.units = un; st.flip = fl; cur.user = false; renderForms(); compute(); toast('Datos limpiados', { l: 'Deshacer', f: () => { st = JSON.parse(snap); st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); renderForms(); compute(); } }); };
     if ('ResizeObserver' in window) { let lw = 0; new ResizeObserver(() => { const w = $('#sk').clientWidth + $('#prev').clientWidth; if (w && w !== lw) { lw = w; renderPrev(); renderDiag(); renderStress(); } }).observe(document.body); }
     renderForms(); compute();
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
