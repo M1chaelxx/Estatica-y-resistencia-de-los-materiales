@@ -1,0 +1,1 @@
+{ "name": "resmat-pwa", "version": "2.0.0", "private": true, "scripts": { "build": "node tools/build.js", "test": "node --test", "start": "node tools/serve.js src 8080" } }

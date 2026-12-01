@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ResMat · Resistencia de Materiales</title>
+<meta name="description" content="Reacciones, diagramas V, M, N, T, esfuerzos normales y cortantes, círculo de Mohr, esfuerzos principales, von Mises y deflexión de vigas. Funciona sin conexión.">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><b>ResMat</b><span>Resistencia de Materiales</span></div>
+  <div class="acts">
+    <button id="b-ex" title="Ejemplos">Ejemplos</button>
+    <button id="b-dl" title="Descargar">Descargar</button>
+    <button id="b-reset" title="Limpiar">Limpiar</button>
+  </div>
+</header>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="data" aria-selected="true">1 · Datos</button>
+  <button role="tab" data-tab="diag" aria-selected="false">2 · Diagramas</button>
+  <button role="tab" data-tab="stress" aria-selected="false">3 · Esfuerzos</button>
+</nav>
+<main>
+  <section id="p-data" class="panel on">
+    <div class="card sticky"><div id="prev"></div></div>
+    <div class="card"><h2>Viga y apoyos</h2>
+      <div id="presets" class="presets"></div>
+      <label class="f">Longitud total L <span class="u">m</span><input id="in-L" inputmode="decimal" autocomplete="off"></label>
+      <p class="hint">Las posiciones aceptan expresiones: <code>L/2</code>, <code>2L/3</code>, <code>L-1,5</code>.</p>
+      <label class="sw"><input type="checkbox" id="tors"> Los apoyos impiden el giro por torsión</label>
+    </div>
+    <div class="card"><h2>Cargas</h2>
+      <div class="adds" id="adds">
+        <button data-add="point">↓ Puntual</button><button data-add="dist">≋ Distribuida</button><button data-add="ang">↘ Con ángulo</button><button data-add="mom">↻ Momento</button><button data-add="tor">⇉ Torsión</button>
+      </div>
+      <div id="loads"></div><p id="noload" class="hint">Agregue cargas con los botones de arriba.</p>
+    </div>
+    <div class="card"><h2>Sección transversal y material</h2>
+      <label class="f">Forma de la sección<select id="sec-type"></select></label>
+      <div id="sec-dims" class="grid2"></div>
+      <div class="grid2">
+        <label class="f">Módulo de elasticidad E <span class="u">MPa</span><input id="in-E" inputmode="decimal"></label>
+        <label class="f">Esfuerzo de fluencia σy <span class="u">MPa</span><input id="in-sy" inputmode="decimal"></label>
+      </div>
+      <p class="hint">Dimensiones en mm. Acero típico: E = 200 000 MPa, σy = 250 MPa. Fuerzas en kN, momentos en kN·m, longitudes en m.</p>
+      <div id="secprops" class="props"></div>
+    </div>
+  </section>
+
+  <section id="p-diag" class="panel">
+    <div id="msg"></div>
+    <div id="readout" class="readout"></div>
+    <div class="card flush" id="sk"></div>
+    <div class="card flush" id="g-V"></div><div class="card flush" id="g-M"></div><div class="card flush" id="g-N"></div><div class="card flush" id="g-T"></div><div class="card flush" id="g-W"></div>
+    <div class="card" id="tbl"></div>
+  </section>
+
+  <section id="p-stress" class="panel">
+    <div id="msg2"></div>
+    <div class="card" id="st-sel"></div>
+    <div class="card" id="st-tbl"></div>
+    <div class="card" id="st-mohr"></div>
+    <div class="card" id="st-env"></div>
+  </section>
+</main>
+<dialog id="d-ex"><h2>Ejemplos</h2><div id="ex-list"></div><button data-close class="btn">Cerrar</button></dialog>
+<dialog id="d-dl"><h2>Descargar</h2><div class="dl"><button data-x="png" class="btn p">Imagen PNG (viga y diagramas)</button><button data-x="csv" class="btn">Datos CSV</button><button data-x="print" class="btn">PDF / imprimir</button></div><button data-close class="btn">Cerrar</button></dialog>
+<div id="toast" class="toast" hidden></div>
+<script src="js/engine.js"></script><script src="js/stress.js"></script><script src="js/app.js"></script>
+</body>
+</html>
