@@ -48,11 +48,12 @@
     st.L = cv(st.L, fL); st.sup.forEach((q) => { q.x = cv(q.x, fL); });
     st.loads.forEach((l) => { for (const k of ['x', 'x1', 'x2']) if (k in l) l[k] = cv(l[k], fL); for (const k of ['P', 'F']) if (k in l) l[k] = cv(l[k], fF); for (const k of ['q1', 'q2']) if (k in l) l[k] = cv(l[k], fF / fL); for (const k of ['M', 'T']) if (k in l) l[k] = cv(l[k], fF * fL); });
     for (const k of Object.keys(st.sec.d)) st.sec.d[k] = cv(st.sec.d[k], fsl); st.E = cv(st.E, fS); st.sy = cv(st.sy, fS);
+    if (st.fr) FrameUI.convert(o, n, fF, fL);
   }
   const pre = (id) => PRESETS.find((p) => p.id === id) || PRESETS[0];
   const NEW = { point: () => ({ k: 'point', x: 'L/2', P: '10', dir: 'down' }), dist: () => ({ k: 'dist', x1: '0', x2: 'L', q1: '5', q2: '5', lin: false, dir: 'down' }), ang: () => ({ k: 'ang', x: 'L/2', F: '10', a: '30', quad: 'dr' }), mom: () => ({ k: 'mom', x: 'L/2', M: '10', s: 'cw' }), tor: () => ({ k: 'tor', x: 'L/2', T: '10', s: '+' }) };
   const presetSup = (id) => pre(id).sup.map(([type, x]) => ({ id: uid(), type, x }));
-  const base = () => ({ pre: 'simple', sup: presetSup('simple'), units: dunits(), L: '6', tors: true, loads: [], sec: { type: 'rect', d: { b: '100', h: '200' } }, E: '200000', sy: '250' });
+  const base = () => ({ mode: 'beam', pre: 'simple', sup: presetSup('simple'), units: dunits(), L: '6', tors: true, loads: [], sec: { type: 'rect', d: { b: '100', h: '200' } }, E: '200000', sy: '250' });
   const mkLoads = (a) => a.map((l) => Object.assign(NEW[l.k](), l));
   const EXAMPLES = [
     ['Bi-apoyada con carga puntual central', 'P = 20 kN en el centro, sección 100×200 mm', () => Object.assign(base(), { loads: mkLoads([{ k: 'point', P: '20' }]) })],
@@ -72,7 +73,7 @@
   if (!st.flip) st.flip = {};
   let D = null; const cur = { x: null, user: false, pt: 'top' };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* noop */ } };
-  if (!st.units) st.units = dunits(); if (!st.sup) st.sup = presetSup(st.pre); st.sup.forEach((q) => { if (!q.id) q.id = uid(); });
+  if (!st.mode) st.mode = 'beam'; if (!st.units) st.units = dunits(); if (!st.sup) st.sup = presetSup(st.pre); st.sup.forEach((q) => { if (!q.id) q.id = uid(); });
   st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); setU();
   let toastT = 0;
   function toast(msg, act) { const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>` + (act ? `<button>${act.l}</button>` : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 6000); const b = $('button', t); if (b) b.onclick = () => { t.hidden = true; act.f(); }; }
@@ -102,6 +103,7 @@
     return { ok, L, model, draw, sups, issues, sp, E: Em / U.fS, sy: sy / U.fS, syU: sy };
   }
   function compute() {
+    if (st.mode === 'frame') { FrameUI.compute(); return; }
     const b = build(); let res = null, err = null, defl = null, env = null, sres = null;
     if (b.ok) { try { res = E.solve(b.model); } catch (e) { err = e instanceof E.BeamError ? e : new Error('Error inesperado al calcular.'); if (!(e instanceof E.BeamError)) console.error(e); } }
     if (res && b.sp && b.E > 0) { defl = E.deflection(res, b.model.supports, b.E * b.sp.I * 1e-9 / (U.fF * U.fL * U.fL));
@@ -213,6 +215,7 @@
     $('#sec-type').innerHTML = Object.entries(S.SECTIONS).map(([k, v]) => `<option value="${k}"${st.sec.type === k ? ' selected' : ''}>${v.name}</option>`).join('');
     $('#sec-dims').innerHTML = S.SECTIONS[st.sec.type].dims.map(([k, lab]) => fld('sec', k, lab, st.sec.d[k] != null ? st.sec.d[k] : '', U.sl)).join('');
     $('#in-E').value = st.E; $('#in-sy').value = st.sy;
+    if (st.mode === 'frame') FrameUI.forms();
   }
   function marks() {
     $$('[data-id]').forEach((i) => { if (i.tagName !== 'INPUT') return; const m = (D.b.issues[i.dataset.id] || {})[i.dataset.k] || ''; i.classList.toggle('bad', !!m); const e = $(`[data-e="${i.dataset.id}:${i.dataset.k}"]`); if (e) e.textContent = m; });
@@ -223,9 +226,10 @@
   /* ── resultados ── */
   const unitOf = (k) => (k === 'V' || k === 'N' ? U.F : U.M), NAMES = { V: ['Fuerza cortante', 'var(--cv)'], M: ['Momento flector', 'var(--cm)'], N: ['Fuerza normal', 'var(--cn)'], T: ['Momento torsor', 'var(--ct)'] };
   const vis = (el) => el.clientWidth > 0;
+  function renderViews() { if (st.mode === 'frame') FrameUI.views(); else { renderPrev(); renderDiag(); renderStress(); } }
   function renderAll() { marks(); props(); renderPrev(); renderDiag(); renderStress(); }
-  function props() {
-    const p = D.b.sp, el = $('#secprops'); if (!p) { el.innerHTML = '<p class="hint">Complete las dimensiones para ver las propiedades.</p>'; return; }
+  function props(sp) {
+    const p = sp !== undefined ? sp : D.b.sp, el = $('#secprops'); if (!p) { el.innerHTML = '<p class="hint">Complete las dimensiones para ver las propiedades.</p>'; return; }
     const it = (n, v, u) => `<div>${n}<b>${v} <small>${u}</small></b></div>`;
     el.innerHTML = it('Área A', sig(p.A), 'mm²') + it('Inercia I', sig(p.I / 1e6), '×10⁶ mm⁴') + it('Módulo resistente S = I/c', sig(p.S / 1e3), '×10³ mm³') + it('Distancia al borde c', sig(p.c), 'mm') + it('Q en el eje neutro', sig(p.Q / 1e3), '×10³ mm³') + it('Constante torsional J', sig(p.J / 1e6), '×10⁶ mm⁴');
   }
@@ -293,15 +297,16 @@
   const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
   function dl(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
   function exportPng() {
-    const svgs = $$('#sk svg, #g-V svg, #g-M svg, #g-N svg, #g-T svg, #g-W svg'), cs = getComputedStyle(document.documentElement), W = 900, light = { '--ink': '#0f172a', '--ink2': '#475569', '--sf': '#ffffff', '--beam': '#cbd5e1', '--edge': '#334155', '--grid': '#e8edf3', '--axis': '#64748b', '--cv': '#2563eb', '--cm': '#dc2626', '--cn': '#059669', '--ct': '#9333ea', '--cw': '#0891b2', '--load': '#d9480f', '--react': '#0b7285' };
+    const svgs = st.mode === 'frame' ? $$('#fr-sk svg, #fr-N svg, #fr-V svg, #fr-M svg, #fr-D svg') : $$('#sk svg, #g-V svg, #g-M svg, #g-N svg, #g-T svg, #g-W svg'), cs = getComputedStyle(document.documentElement), W = 900, light = { '--ink': '#0f172a', '--ink2': '#475569', '--sf': '#ffffff', '--beam': '#cbd5e1', '--edge': '#334155', '--grid': '#e8edf3', '--axis': '#64748b', '--cv': '#2563eb', '--cm': '#dc2626', '--cn': '#059669', '--ct': '#9333ea', '--cw': '#0891b2', '--load': '#d9480f', '--react': '#0b7285' };
     void cs; let y = 56, out = ''; const b = D.b;
     for (const s of svgs) { const w = +s.getAttribute('width'), h = +s.getAttribute('height'), sc = (W - 20) / w; let inner = s.innerHTML.replace(/var\((--[a-z0-9]+)\)/g, (m, v) => light[v] || '#000'); inner = inner.replace(/visibility="hidden"/g, 'visibility="hidden"').replace(/<g class="xh"[^]*?<\/g>/g, ''); out += `<g transform="translate(10,${y}) scale(${sc})">${inner}</g>`; y += h * sc + 6; }
-    const H = Math.ceil(y + 10), svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/><text x="12" y="26" style="font:700 18px system-ui;fill:#0f172a">ResMat · ${esc(pre(st.pre).name)} · L = ${fmt(b.L)} m</text><text x="12" y="46" style="font:12px system-ui;fill:#475569">Sección: ${esc(S.SECTIONS[st.sec.type].name)} · E = ${esc(st.E)} ${U.S} · σy = ${esc(st.sy)} ${U.S}</text>${out}</svg>`;
+    const H = Math.ceil(y + 10), svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/><text x="12" y="26" style="font:700 18px system-ui;fill:#0f172a">ResMat · ${st.mode === 'frame' ? 'Pórtico plano' : esc(pre(st.pre).name) + ' · L = ' + fmt(b.L) + ' ' + U.L}</text><text x="12" y="46" style="font:12px system-ui;fill:#475569">Sección: ${esc(S.SECTIONS[st.sec.type].name)} · E = ${esc(st.E)} ${U.S} · σy = ${esc(st.sy)} ${U.S}</text>${out}</svg>`;
     const img = new Image(), url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
     img.onload = () => { const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); c.toBlob((bl) => dl(bl, `resmat-${stamp()}.png`)); };
     img.src = url;
   }
   function exportCsv() {
+    if (st.mode === 'frame') { const d = SEP === ',' ? ';' : ',', f = (v) => (v == null || v === '' ? '' : typeof v === 'number' ? String(+v.toPrecision(10)).replace('.', SEP) : v); dl(new Blob(['\uFEFF' + FrameUI.csvRows().map((r2) => r2.map(f).join(d)).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `resmat-${stamp()}.csv`); return; }
     const r = D.res, rows = [['ResMat'], ['Apoyo', `x [${U.L}]`, `Ry [${U.F}]`, `Rx [${U.F}]`, `M [${U.M}]`, `T [${U.M}]`]]; r.supports.forEach((s) => rows.push([s.type, s.x, s.ry, s.rx, s.mz, s.rt])); rows.push([], [`x [${U.L}]`, `V [${U.F}]`, `M [${U.M}]`, `N [${U.F}]`, `T [${U.M}]`, `δ [${U.d}]`]);
     const xs = new Set(); for (let i = 0; i <= 100; i++) xs.add(r.L * i / 100); r.breakpoints.forEach((q) => xs.add(q));
     Array.from(xs).sort((a, c) => a - c).forEach((x) => { const sd = x >= r.L ? -1 : 1; rows.push([x, ...['V', 'M', 'N', 'T'].map((k) => r.diagrams[k].at(x, sd)), D.defl ? D.defl.at(x) * U.fL * U.df : '']); });
@@ -310,7 +315,7 @@
     dl(new Blob(['﻿' + rows.map((r2) => r2.map(f).join(d)).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `resmat-${stamp()}.csv`);
   }
   /* ── eventos ── */
-  const setTab = (t) => { $$('.panel').forEach((p) => p.classList.toggle('on', p.id === 'p-' + t)); $$('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t))); window.scrollTo(0, 0); renderPrev(); renderDiag(); renderStress(); };
+  const setTab = (t) => { $$('.panel').forEach((p) => p.classList.toggle('on', p.id === 'p-' + t)); $$('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t))); window.scrollTo(0, 0); renderViews(); };
   let raf = 0; const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; compute(); }); };
   function init() {
     const style = $('meta[name=theme-color]'); void style;
@@ -328,14 +333,17 @@
     const dp = $('#p-diag'); dp.addEventListener('click', (e) => { const f = e.target.closest('[data-flip]'); if (!f) return; st.flip[f.dataset.flip] = !st.flip[f.dataset.flip]; save(); renderDiag(); });
      dp.addEventListener('pointerdown', (e) => { const s = e.target.closest('svg[data-w]'); if (!s) return; drag = s; try { s.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } mv(s, e); });
     dp.addEventListener('pointermove', (e) => { if (drag) mv(drag, e); else if (e.pointerType === 'mouse') { const s = e.target.closest('svg[data-w]'); if (s) mv(s, e); } }); dp.addEventListener('pointerup', () => { drag = null; }); dp.addEventListener('pointercancel', () => { drag = null; });
-    $('#b-ex').onclick = () => $('#d-ex').showModal(); $('#b-dl').onclick = () => { if (!D.res) { toast('Corrija los datos para descargar.'); return; } $('#d-dl').showModal(); };
-    $('#ex-list').innerHTML = EXAMPLES.map((x, i) => `<button class="ex" data-i="${i}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></button>`).join('');
-    $('#ex-list').onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; st = EXAMPLES[+b.dataset.i][2](); st.sup = presetSup(st.pre); st.loads.forEach((l) => { l.id = uid(); }); setU(); cur.user = false; $('#d-ex').close(); renderForms(); compute(); setTab('diag'); };
+    $('#b-ex').onclick = () => $('#d-ex').showModal(); $('#b-dl').onclick = () => { if (st.mode === 'frame' ? !(FrameUI.result && FrameUI.result.res) : !D.res) { toast('Corrija los datos para descargar.'); return; } $('#d-dl').showModal(); };
+    const ALL = EXAMPLES.concat(FrameUI.examples());
+    $('#ex-list').innerHTML = ALL.map((x, i) => `<button class="ex" data-i="${i}"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></button>`).join('');
+    $('#ex-list').onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; const o = ALL[+b.dataset.i][2](); if (o.mode === 'frame') { st = Object.assign(base(), o); } else { st = o; st.sup = presetSup(st.pre); st.loads.forEach((l) => { l.id = uid(); }); } if (!st.flip) st.flip = {}; setU(); cur.user = false; $('#d-ex').close(); FrameUI.setMode(st.mode); setTab('diag'); };
     $('#d-dl').onclick = (e) => { const b = e.target.closest('[data-x]'); if (!b) return; $('#d-dl').close(); if (b.dataset.x === 'png') exportPng(); else if (b.dataset.x === 'csv') exportCsv(); else setTimeout(() => window.print(), 80); };
     $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) d.close(); else { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } }));
-    $('#b-reset').onclick = () => { const snap = JSON.stringify(st), un = st.units, fl = st.flip; st = base(); st.units = un; st.flip = fl; cur.user = false; renderForms(); compute(); toast('Datos limpiados', { l: 'Deshacer', f: () => { st = JSON.parse(snap); st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); renderForms(); compute(); } }); };
-    if ('ResizeObserver' in window) { let lw = 0; new ResizeObserver(() => { const w = $('#sk').clientWidth + $('#prev').clientWidth; if (w && w !== lw) { lw = w; renderPrev(); renderDiag(); renderStress(); } }).observe(document.body); }
-    renderForms(); compute();
+    $('#b-reset').onclick = () => { const snap = JSON.stringify(st), un = st.units, fl = st.flip, md = st.mode; st = base(); st.units = un; st.flip = fl; st.mode = md; st.fr = FrameUI.defaults(); if (md === 'frame') st.fr.loads = []; cur.user = false; renderForms(); compute(); toast('Datos limpiados', { l: 'Deshacer', f: () => { st = JSON.parse(snap); st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); renderForms(); compute(); } }); };
+    if ('ResizeObserver' in window) { let lw = 0; new ResizeObserver(() => { const w = $('#sk').clientWidth + $('#prev').clientWidth + (($('#fr-sk') || {}).clientWidth || 0); if (w && w !== lw) { lw = w; renderViews(); } }).observe(document.body); }
+    FrameUI.init({ $, $$, esc, fmt, fx, uid, expr, cv, support, mohr, props, build, save, toast, U: () => U, st: () => st, setState: (o) => { st = o; if (!st.flip) st.flip = {}; setU(); }, renderForms, compute });
+    if (!st.fr) st.fr = FrameUI.defaults();
+    renderForms(); FrameUI.setMode(st.mode);
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       let want = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (want) location.reload(); });
       window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then((reg) => { const ask = (w) => toast('Hay una nueva versión.', { l: 'Actualizar', f: () => { want = true; w.postMessage({ type: 'SKIP_WAITING' }); } }); if (reg.waiting && navigator.serviceWorker.controller) ask(reg.waiting); reg.addEventListener('updatefound', () => { const n = reg.installing; if (n) n.addEventListener('statechange', () => { if (n.state === 'installed' && navigator.serviceWorker.controller) ask(n); }); }); }).catch(() => {}));

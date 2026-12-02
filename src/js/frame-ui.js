@@ -1,0 +1,297 @@
+/* Interfaz del modo Pórtico: datos (nudos, barras, cargas), esquema, diagramas N, V, M, deformada y esfuerzos. */
+(function () {
+  'use strict';
+  const FE = window.FrameEngine, S = window.BeamStress;
+  let A, F = null; // A = api de app.js; F = último resultado {b, res, err}
+  const cur = { mem: 0, x: 0, user: false, pt: 'top' };
+  const KIND = { N: ['Fuerza normal', 'var(--cn)'], V: ['Fuerza cortante', 'var(--cv)'], M: ['Momento flector', 'var(--cm)'], D: ['Deformada', 'var(--cw)'] };
+  const SUP = { '': 'Libre', fixed: 'Empotrado', pin: 'Articulado', rollerY: 'Rodillo (vertical)', rollerX: 'Rodillo (horizontal)' };
+  const QUAD = { dr: [1, -1], dl: [-1, -1], ur: [1, 1], ul: [-1, 1] };
+  const LT = { nf: 'Fuerza en nudo', nm: 'Momento en nudo', mp: 'Carga puntual en barra', md: 'Carga distribuida en barra', mm: 'Momento en barra' };
+  const flipOf = (k) => !!(A.st().fr.flip && A.st().fr.flip[k]);
+
+  /* ── generador y estado por defecto ── */
+  function gen(g) {
+    const nb = Math.max(1, Math.min(10, Math.round(+g.bays) || 1)), ns = Math.max(1, Math.min(15, Math.round(+g.stories) || 1)), w = +g.w > 0 ? +g.w : 6, h = +g.h > 0 ? +g.h : 4;
+    const nodes = [], members = [], id = (i, j) => nodes.find((n) => n.key === `${i},${j}`);
+    for (let j = 0; j <= ns; j++) for (let i = 0; i <= nb; i++) nodes.push({ id: A.uid(), key: `${i},${j}`, x: String(+(i * w).toPrecision(8)), y: String(+(j * h).toPrecision(8)), sup: j === 0 ? g.base : '' });
+    for (let j = 0; j < ns; j++) for (let i = 0; i <= nb; i++) members.push({ id: A.uid(), a: id(i, j).id, b: id(i, j + 1).id, hA: false, hB: false });
+    for (let j = 1; j <= ns; j++) for (let i = 0; i < nb; i++) members.push({ id: A.uid(), a: id(i, j).id, b: id(i + 1, j).id, hA: false, hB: false });
+    nodes.forEach((n) => { delete n.key; });
+    return { nodes, members };
+  }
+  const defGen = () => ({ bays: '1', stories: '1', w: '6', h: '4', base: 'fixed' });
+  function defaults() {
+    const g = defGen(), m = gen(g), beam = m.members[m.members.length - 1].id;
+    return Object.assign(m, { gen: g, flip: {}, loads: [{ id: A.uid(), k: 'nf', node: m.nodes[2 * 1 + 0].id, F: '10', a: '0', quad: 'dr' }, { id: A.uid(), k: 'md', mem: beam, x1: '0', x2: 'L', q1: '10', q2: '10', lin: false, dir: 'down' }] });
+  }
+  const newLoad = (k, fr) => {
+    const n0 = fr.nodes[fr.nodes.length - 1], m0 = fr.members[fr.members.length - 1], id = A.uid();
+    if (k === 'nf') return { id, k, node: n0 && n0.id, F: '10', a: '0', quad: 'dr' };
+    if (k === 'nm') return { id, k, node: n0 && n0.id, M: '10', s: 'cw' };
+    if (k === 'mp') return { id, k, mem: m0 && m0.id, x: 'L/2', F: '10', a: '90', quad: 'dr' };
+    if (k === 'md') return { id, k, mem: m0 && m0.id, x1: '0', x2: 'L', q1: '10', q2: '10', lin: false, dir: 'down' };
+    return { id, k: 'mm', mem: m0 && m0.id, x: 'L/2', M: '10', s: 'cw' };
+  };
+
+  /* ── modelo ── */
+  function build() {
+    const st = A.st(), fr = st.fr, U = A.U(), expr = A.expr, issues = {}, flag = (id, k, m) => { (issues[id] = issues[id] || {})[k] = m; };
+    const nIdx = {}, nodes = fr.nodes.map((n, i) => { nIdx[n.id] = i; const x = expr(n.x, NaN), y = expr(n.y, NaN); if (!Number.isFinite(x)) flag(n.id, 'x', 'Valor no válido.'); if (!Number.isFinite(y)) flag(n.id, 'y', 'Valor no válido.'); return { x, y }; });
+    const mem = [], mIdx = {};
+    fr.members.forEach((m, k) => {
+      const a = nIdx[m.a], b = nIdx[m.b]; if (a == null || b == null) { flag(m.id, 'a', 'Elija los nudos.'); return; } if (a === b) { flag(m.id, 'b', 'Debe ser otro nudo.'); return; }
+      const A0 = nodes[a], B0 = nodes[b]; if (![A0.x, A0.y, B0.x, B0.y].every(Number.isFinite)) return;
+      const dx = B0.x - A0.x, dy = B0.y - A0.y, L = Math.hypot(dx, dy); if (L < 1e-9) { flag(m.id, 'b', 'Los nudos coinciden.'); return; }
+      const sw = dx < -1e-9 * L || (Math.abs(dx) <= 1e-9 * L && dy < 0), r = sw ? { a: b, b: a, hA: !!m.hB, hB: !!m.hA } : { a, b, hA: !!m.hA, hB: !!m.hB };
+      mIdx[m.id] = mem.length; mem.push(Object.assign(r, { id: m.id, k, L: L, c: (sw ? -dx : dx) / L, s: (sw ? -dy : dy) / L }));
+    });
+    const sup = {}; fr.nodes.forEach((n) => { if (n.sup && nIdx[n.id] != null) sup[nIdx[n.id]] = n.sup; });
+    const model = { nodes, members: mem.map((m) => ({ a: m.a, b: m.b, hA: m.hA, hB: m.hB })), supports: sup, EA: 0, EI: 0, nodeLoads: [], point: [], dist: [], moment: [] }, draw = [];
+    const num = (id, k, v, L) => { const r = expr(v, L); if (!Number.isFinite(r)) flag(id, k, String(v).trim() ? 'Valor no válido.' : 'Requerido.'); return r; };
+    const pos = (id, k, v, L) => { const r = num(id, k, v, L); if (Number.isFinite(r) && (r < -1e-9 * L || r > L * (1 + 1e-9))) flag(id, k, 'Debe estar entre 0 y la longitud de la barra.'); return r; };
+    for (const l of fr.loads) {
+      const e0 = JSON.stringify(issues[l.id] || {});
+      if (l.k === 'nf' || l.k === 'nm') {
+        const n = nIdx[l.node]; if (n == null) { flag(l.id, 'node', 'Elija un nudo.'); continue; }
+        if (l.k === 'nf') { const Fv = num(l.id, 'F', l.F), a = num(l.id, 'a', l.a); if (a < 0 || a > 90) flag(l.id, 'a', 'Use 0° a 90°.'); if (!issues[l.id]) { const q = QUAD[l.quad], r = a * Math.PI / 180, fx = q[0] * Fv * Math.cos(r), fy = q[1] * Fv * Math.sin(r); model.nodeLoads.push({ n, fx, fy, m: 0 }); draw.push({ k: 'nf', n, fx, fy, F: Fv, a }); } }
+        else { const Mv = num(l.id, 'M', l.M); if (!issues[l.id]) { const m = (l.s === 'ccw' ? 1 : -1) * Mv; model.nodeLoads.push({ n, fx: 0, fy: 0, m }); draw.push({ k: 'nm', n, m }); } }
+      } else {
+        const mi = mIdx[l.mem]; if (mi == null) { flag(l.id, 'mem', 'Elija una barra válida.'); continue; } const Lm = mem[mi].L;
+        if (l.k === 'mp') { const a0 = pos(l.id, 'x', l.x, Lm), Fv = num(l.id, 'F', l.F), a = num(l.id, 'a', l.a); if (a < 0 || a > 90) flag(l.id, 'a', 'Use 0° a 90°.'); if (!issues[l.id]) { const q = QUAD[l.quad], r = a * Math.PI / 180, fx = q[0] * Fv * Math.cos(r), fy = q[1] * Fv * Math.sin(r); model.point.push({ mem: mi, a: a0, fx, fy }); draw.push({ k: 'mp', mem: mi, a: a0, fx, fy, F: Fv, ang: a }); } }
+        if (l.k === 'mm') { const a0 = pos(l.id, 'x', l.x, Lm), Mv = num(l.id, 'M', l.M); if (!issues[l.id]) { const m = (l.s === 'ccw' ? 1 : -1) * Mv; model.moment.push({ mem: mi, a: a0, m }); draw.push({ k: 'mm', mem: mi, a: a0, m }); } }
+        if (l.k === 'md') { const a1 = pos(l.id, 'x1', l.x1, Lm), a2 = pos(l.id, 'x2', l.x2, Lm), q1 = num(l.id, 'q1', l.q1, Lm), q2 = l.lin ? num(l.id, 'q2', l.q2, Lm) : q1; if (Number.isFinite(a1) && Number.isFinite(a2) && a2 - a1 <= 1e-9 * Lm) flag(l.id, 'x2', 'Debe ser mayor que el inicio.');
+          if (!issues[l.id]) { const d = { down: [0, -1], up: [0, 1], right: [1, 0], left: [-1, 0] }[l.dir], perp = l.dir === 'pp' || l.dir === 'pn', sg = l.dir === 'pn' ? -1 : 1; model.dist.push({ mem: mi, a1, a2, q1: sg * q1, q2: sg * q2, ux: d ? d[0] : 0, uy: d ? d[1] : 0, perp }); draw.push({ k: 'md', mem: mi, a1, a2, q1: sg * q1, q2: sg * q2, ux: d ? d[0] : 0, uy: d ? d[1] : 0, perp }); } }
+      }
+      void e0;
+    }
+    const sb = A.build(); for (const k of ['sec', 'mat']) if (sb.issues[k]) issues[k] = sb.issues[k];
+    let sp = sb.sp; if (sp && sb.E > 0) { model.EA = sb.E * sp.A * 1e-3 / U.fF; model.EI = sb.E * sp.I * 1e-9 / (U.fF * U.fL * U.fL); }
+    return { model, mem, nodes, nIdx, mIdx, draw, issues, sp, E: sb.E, sy: sb.sy, syU: sb.syU, ok: nodes.length > 0 && mem.length > 0 };
+  }
+  function compute() {
+    const b = build(); let res = null, err = null;
+    if (b.ok) { try { res = FE.solve(b.model); } catch (e) { err = e instanceof FE.FrameError ? e : new Error('Error inesperado al calcular.'); if (!(e instanceof FE.FrameError)) console.error(e); } }
+    F = { b, res, err };
+    if (res && (!cur.user || cur.mem >= res.members.length)) { const g = res.ext.M.zero ? res.ext.V : res.ext.M, e = Math.abs(g.max.v) >= Math.abs(g.min.v) ? g.max : g.min; cur.mem = e.mem || 0; cur.x = e.at ? (e.at.a + e.at.b) / 2 : 0; }
+    A.save(); marks(); props(); views();
+  }
+  const csvRows = () => { const U = A.U(), r = F.res, dm = U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000), rows = [['ResMat - Pórtico'], ['Nudo', `Rx [${U.F}]`, `Ry [${U.F}]`, `M [${U.M}]`]]; r.reactions.forEach((q) => rows.push([`N${q.n + 1}`, q.rx, q.ry, q.mz])); rows.push([], ['Barra', `N ini [${U.F}]`, `V ini [${U.F}]`, `M ini [${U.M}]`, `N fin [${U.F}]`, `V fin [${U.F}]`, `M fin [${U.M}]`]); r.members.forEach((m, i) => rows.push([`B${F.b.mem[i].k + 1}`, -m.p[0], m.p[1], -m.p[2], m.p[3], -m.p[4], m.p[5]])); rows.push([], ['Nudo', `ux [${U.d}]`, `uy [${U.d}]`, 'giro [rad]']); r.nodes.forEach((n, i) => rows.push([`N${i + 1}`, r.u[i * 3] * dm, r.u[i * 3 + 1] * dm, r.u[i * 3 + 2]])); return rows; };
+
+  /* ── formularios ── */
+  const ff = (id, k, lab, v, unit) => `<label class="f">${lab}${unit ? `<span class="u">${unit}</span>` : ''}<input data-fid="${id}" data-k="${k}" inputmode="decimal" autocomplete="off" spellcheck="false" value="${A.esc(v)}"><span class="err" data-fe="${id}:${k}"></span></label>`;
+  const fseg = (id, k, v, opts) => `<div class="seg">${opts.map(([a, t]) => `<button type="button" role="radio" data-fid="${id}" data-k="${k}" data-v="${a}" aria-checked="${String(v) === String(a)}">${t}</button>`).join('')}</div>`;
+  const sel = (id, k, v, opts, lab) => `<label class="f">${lab}<select data-fid="${id}" data-k="${k}">${opts.map(([a, t]) => `<option value="${a}"${String(v) === String(a) ? ' selected' : ''}>${A.esc(t)}</option>`).join('')}</select></label>`;
+  function forms() {
+    const st = A.st(), fr = st.fr, U = A.U(), nOpts = fr.nodes.map((n, i) => [n.id, `N${i + 1}`]), mOpts = fr.members.map((m, i) => [m.id, `B${i + 1}`]);
+    const g = fr.gen;
+    A.$('#fr-gen').innerHTML = `<div class="grid2">${ff('gen', 'bays', 'Crujías (vanos)', g.bays)}${ff('gen', 'stories', 'Pisos', g.stories)}${ff('gen', 'w', 'Luz de cada crujía', g.w, U.L)}${ff('gen', 'h', 'Altura de cada piso', g.h, U.L)}</div>${sel('gen', 'base', g.base, [['fixed', 'Empotrado'], ['pin', 'Articulado']], 'Apoyos en la base')}<button class="btn" id="fr-gen-go">Generar pórtico</button>`;
+    A.$('#fr-nodes').innerHTML = fr.nodes.map((n, i) => `<div class="frow"><b>N${i + 1}</b>${ff(n.id, 'x', 'x', n.x, U.L)}${ff(n.id, 'y', 'y', n.y, U.L)}${sel(n.id, 'sup', n.sup, Object.entries(SUP), 'Apoyo')}<button data-fdel="n:${n.id}" aria-label="Eliminar nudo">×</button></div>`).join('') || '<p class="hint">Sin nudos.</p>';
+    A.$('#fr-members').innerHTML = fr.members.map((m, i) => `<div class="frow m"><b>B${i + 1}</b>${sel(m.id, 'a', m.a, [['', '—'], ...nOpts], 'Desde')}${sel(m.id, 'b', m.b, [['', '—'], ...nOpts], 'Hasta')}<label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula fin</label><button data-fdel="m:${m.id}" aria-label="Eliminar barra">×</button><span class="err" data-fe="${m.id}:a"></span><span class="err" data-fe="${m.id}:b"></span></div>`).join('') || '<p class="hint">Sin barras.</p>';
+    const cnt = {};
+    A.$('#fr-loads').innerHTML = fr.loads.map((l) => { cnt[l.k] = (cnt[l.k] || 0) + 1; let b = '';
+      const quad = `<div class="f">Dirección${fseg(l.id, 'quad', l.quad, [['ul', '↖'], ['ur', '↗'], ['dl', '↙'], ['dr', '↘']])}</div>`;
+      if (l.k === 'nf') b = sel(l.id, 'node', l.node, nOpts, 'Nudo') + `<div class="grid2">${ff(l.id, 'F', 'Magnitud F', l.F, U.F)}${ff(l.id, 'a', 'Ángulo (0–90°) con la horizontal', l.a, '°')}</div>${quad}`;
+      if (l.k === 'nm') b = sel(l.id, 'node', l.node, nOpts, 'Nudo') + ff(l.id, 'M', 'Magnitud M', l.M, U.M) + fseg(l.id, 's', l.s, [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']]);
+      if (l.k === 'mp') b = sel(l.id, 'mem', l.mem, mOpts, 'Barra') + `<div class="grid2">${ff(l.id, 'x', 'Distancia desde el inicio', l.x, U.L)}${ff(l.id, 'F', 'Magnitud F', l.F, U.F)}</div><div class="grid2">${ff(l.id, 'a', 'Ángulo (0–90°) con la horizontal', l.a, '°')}${quad}</div>`;
+      if (l.k === 'md') b = sel(l.id, 'mem', l.mem, mOpts, 'Barra') + fseg(l.id, 'lin', l.lin, [[false, 'Uniforme'], [true, 'Variable']]) + `<div class="grid2">${ff(l.id, 'x1', 'Desde', l.x1, U.L)}${ff(l.id, 'x2', 'Hasta', l.x2, U.L)}</div><div class="grid2">${ff(l.id, 'q1', l.lin ? 'q inicial' : 'Intensidad q', l.q1, U.Q)}${l.lin ? ff(l.id, 'q2', 'q final', l.q2, U.Q) : ''}</div><div class="f">Dirección de la carga${fseg(l.id, 'dir', l.dir, [['down', '↓'], ['up', '↑'], ['right', '→'], ['left', '←'], ['pp', '⟂+'], ['pn', '⟂−']])}</div>`;
+      if (l.k === 'mm') b = sel(l.id, 'mem', l.mem, mOpts, 'Barra') + `<div class="grid2">${ff(l.id, 'x', 'Distancia desde el inicio', l.x, U.L)}${ff(l.id, 'M', 'Magnitud M', l.M, U.M)}</div>` + fseg(l.id, 's', l.s, [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']]);
+      return `<div class="load"><header><span>${LT[l.k]} ${cnt[l.k]}</span><button data-fdel="l:${l.id}" aria-label="Eliminar carga">×</button></header>${b}</div>`; }).join('');
+    A.$('#fr-noload').hidden = fr.loads.length > 0;
+  }
+  function marks() {
+    if (!F) return; const is = F.b.issues;
+    A.$$('[data-fid]').forEach((i) => { if (i.tagName !== 'INPUT' || i.type === 'checkbox') return; const m = (is[i.dataset.fid] || {})[i.dataset.k] || ''; i.classList.toggle('bad', !!m); const e = A.$(`[data-fe="${i.dataset.fid}:${i.dataset.k}"]`); if (e) e.textContent = m; });
+    A.$$('#sec-dims [data-id]').forEach((i) => { const m = (is.sec || {})[i.dataset.k] || ''; i.classList.toggle('bad', !!m); const e = A.$(`[data-e="sec:${i.dataset.k}"]`); if (e) e.textContent = m; });
+    A.$$('[data-fe]').forEach((e) => { const [id, k] = e.dataset.fe.split(':'); if (!e.parentElement.querySelector(`input[data-k="${k}"]`)) e.textContent = (is[id] || {})[k] || ''; });
+    ['in-E', 'in-sy'].forEach((id) => A.$('#' + id).classList.toggle('bad', !!(F.b.issues.mat || {})[id === 'in-E' ? 'E' : 'sy']));
+  }
+  function props() { A.props(F.b.sp); }
+
+  /* ── geometría y dibujo ── */
+  function geo(W) {
+    const ns = F.b.nodes.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y)); const xs = ns.map((n) => n.x), ys = ns.map((n) => n.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9), mx = 86, mt = 74, mb = 88;
+    let s = (W - 2 * mx) / Wm; if (Hm > 1e-8) s = Math.min(s, 520 / Hm); s = Math.min(s, 1e9);
+    const Hpx = Math.max(Hm * s, 1) + mt + mb;
+    return { W, s, mx, mt, mb, x0, y0, Hpx, Wm, Hm, P: (x, y) => [mx + (x - x0) * s + (W - 2 * mx - Wm * s) / 2, mt + (Hm * s) - (y - y0) * s] };
+  }
+  const r1 = (v) => Math.round(v * 10) / 10;
+  function wrap(g, inner, extra = '') { const H = Math.ceil(g.Hpx); return `<svg class="sv fr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${g.W} ${H}" width="${g.W}" height="${H}" data-fr="1" data-geo="${g.s},${g.mx},${g.mt},${g.x0},${g.y0},${g.Hm},${g.W},${g.Wm}" ${extra}>${inner}</svg>`; }
+  function frameLines(g, dash) {
+    let o = '';
+    F.b.mem.forEach((m) => { const a = g.P(F.b.nodes[m.a].x, F.b.nodes[m.a].y), b = g.P(F.b.nodes[m.b].x, F.b.nodes[m.b].y); o += `<line x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}" style="stroke:${dash ? 'var(--axis)' : 'var(--edge)'};stroke-width:${dash ? 1.2 : 5};stroke-linecap:round;${dash ? 'stroke-dasharray:4 4;opacity:.7' : 'opacity:.9'}"/>`; });
+    return o;
+  }
+  const arrow = (x1, y1, x2, y2, col, w = 2) => { const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, bx = x2 - ux * 9, by = y2 - uy * 9; return `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(bx + ux)}" y2="${r1(by + uy)}" style="stroke:${col};stroke-width:${w};stroke-linecap:round"/><path d="M${r1(x2)},${r1(y2)}L${r1(bx - uy * 4)},${r1(by + ux * 4)}L${r1(bx + uy * 4)},${r1(by - ux * 4)}Z" style="fill:${col}"/>`; };
+  const txt = (x, y, t, col, an = 'middle', sz = 11.5) => `<text x="${r1(x)}" y="${r1(y)}" text-anchor="${an}" style="font:600 ${sz}px system-ui,sans-serif;fill:${col};paint-order:stroke;stroke:var(--sf);stroke-width:3px">${A.esc(t)}</text>`;
+  function arc(cx, cy, ccw, col) { const r = 15, P = (a) => [cx + r * Math.cos(a * Math.PI / 180), cy - r * Math.sin(a * Math.PI / 180)], [sx, sy] = ccw ? P(-48) : P(228), [ex, ey] = ccw ? P(228) : P(-48), s = ccw ? 1 : -1, ea = (ccw ? 228 : -48) * Math.PI / 180, ux = -s * Math.sin(ea), uy = -s * Math.cos(ea); return `<path d="M${r1(sx)},${r1(sy)}A${r},${r} 0 1 ${ccw ? 0 : 1} ${r1(ex)},${r1(ey)}" style="fill:none;stroke:${col};stroke-width:2"/><path d="M${r1(ex + ux)},${r1(ey + uy)}L${r1(ex - ux * 8 - uy * 4)},${r1(ey - uy * 8 + ux * 4)}L${r1(ex - ux * 8 + uy * 4)},${r1(ey - uy * 8 - ux * 4)}Z" style="fill:${col}"/>`; }
+  function supports(g) {
+    let o = ''; const A_ = A; const Pn = F.b.nodes;
+    F.b.nIdxList = null;
+    Object.entries(F.b.model.supports).forEach(([n, t]) => { const p = g.P(Pn[+n].x, Pn[+n].y); const sup = A_.support(t === 'fixed' ? 'fixed' : t === 'pin' ? 'pin' : 'roller', 0, 0); o += t === 'rollerX' ? `<g transform="translate(${r1(p[0])},${r1(p[1])}) rotate(90) translate(0,-6)">${sup}</g>` : `<g transform="translate(${r1(p[0])},${r1(p[1] - 6)})">${sup}</g>`; });
+    F.b.mem.forEach((m) => { [[m.hA, m.a, 1], [m.hB, m.b, -1]].forEach(([h, ni, sg]) => { if (!h) return; const a = g.P(Pn[ni].x, Pn[ni].y), o2 = g.P(Pn[sg > 0 ? m.b : m.a].x, Pn[sg > 0 ? m.b : m.a].y), dx = o2[0] - a[0], dy = o2[1] - a[1], l = Math.hypot(dx, dy) || 1; o += `<circle cx="${r1(a[0] + dx / l * 9)}" cy="${r1(a[1] + dy / l * 9)}" r="4.5" style="fill:var(--sf);stroke:var(--edge);stroke-width:1.8"/>`; }); });
+    return o;
+  }
+  function loadsSvg(g) {
+    const col = 'var(--load)', Pn = F.b.nodes, out = [], f = (v) => A.fmt(v, 2), U = A.U(); const labs = [];
+    const lab = (x, y, t) => { let yy = y; for (let k = 0; k < 8 && labs.some((l) => Math.abs(l[0] - x) < 60 && Math.abs(l[1] - yy) < 12); k++) yy -= 12; labs.push([x, yy]); out.push(txt(x, yy, t, col)); };
+    const memPt = (mi, a) => { const m = F.b.mem[mi], A0 = Pn[m.a]; return g.P(A0.x + m.c * a, A0.y + m.s * a); };
+    for (const l of F.b.draw) {
+      if (l.k === 'nf' || l.k === 'mp') {
+        const p = l.k === 'nf' ? g.P(Pn[l.n].x, Pn[l.n].y) : memPt(l.mem, l.a), Fv = Math.hypot(l.fx, l.fy) || 1, dx = l.fx / Fv, dy = -l.fy / Fv; out.push(arrow(p[0] - dx * 40, p[1] - dy * 40, p[0], p[1], col)); lab(p[0] - dx * 40, p[1] - dy * 40 - (dy > 0.3 ? 5 : -14), `${f(l.F)} ${U.F}${l.a != null || l.ang != null ? ' ∠' + f(l.a != null && l.k === 'nf' ? l.a : l.ang) + '°' : ''}`);
+      } else if (l.k === 'nm' || l.k === 'mm') { const p = l.k === 'nm' ? g.P(Pn[l.n].x, Pn[l.n].y) : memPt(l.mem, l.a); out.push(arc(p[0], p[1], l.m > 0, col)); lab(p[0], p[1] - 22, `${f(Math.abs(l.m))} ${U.M}`); }
+      else if (l.k === 'md') {
+        const m = F.b.mem[l.mem], ux = l.perp ? -m.s : l.ux, uy = l.perp ? m.c : l.uy, qm = Math.max(Math.abs(l.q1), Math.abs(l.q2), 1e-300), n = Math.max(2, Math.min(12, Math.round((l.a2 - l.a1) * g.s / 22) + 1)); let tail = '';
+        const mx = Math.max(...F.b.draw.filter((d) => d.k === 'md').map((d) => Math.max(Math.abs(d.q1), Math.abs(d.q2))), 1e-300);
+        for (let i = 0; i < n; i++) { const t = i / (n - 1), a = l.a1 + (l.a2 - l.a1) * t, q = l.q1 + (l.q2 - l.q1) * t, p = memPt(l.mem, a), h = 10 + 24 * Math.abs(q) / mx, s = Math.sign(q) || 1, dx = ux * s, dy = -uy * s; if (Math.abs(q) / qm < 0.02) continue; out.push(arrow(p[0] - dx * h, p[1] - dy * h, p[0], p[1], col, 1.6)); tail += `${i ? 'L' : 'M'}${r1(p[0] - dx * h)},${r1(p[1] - dy * h)}`; }
+        if (tail) out.push(`<path d="${tail}" style="fill:none;stroke:${col};stroke-width:1.4"/>`); const pm = memPt(l.mem, (l.a1 + l.a2) / 2), s2 = Math.sign(l.q1 + l.q2) || 1;
+        lab(pm[0] - ux * s2 * 44, pm[1] + uy * s2 * 44 - 4, Math.abs(l.q1 - l.q2) < 1e-12 * Math.abs(l.q1 + 1e-300) ? `${f(Math.abs(l.q1))} ${U.Q}` : `${f(Math.abs(l.q1))}→${f(Math.abs(l.q2))} ${U.Q}`);
+      }
+    }
+    return out.join('');
+  }
+  function nodesSvg(g) { return F.b.nodes.map((n, i) => { if (!Number.isFinite(n.x)) return ''; const p = g.P(n.x, n.y); return `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="3.5" style="fill:var(--sf);stroke:var(--edge);stroke-width:1.6"/><text x="${r1(p[0] + 7)}" y="${r1(p[1] - 7)}" style="font:600 10px system-ui;fill:var(--ink2)">${i + 1}</text>`; }).join(''); }
+  function memLabels(g) { return F.b.mem.map((m) => { const a = g.P(F.b.nodes[m.a].x, F.b.nodes[m.a].y), b = g.P(F.b.nodes[m.b].x, F.b.nodes[m.b].y), nx = (b[1] - a[1]), ny = -(b[0] - a[0]), l = Math.hypot(nx, ny) || 1; return `<text x="${r1((a[0] + b[0]) / 2 + nx / l * -12)}" y="${r1((a[1] + b[1]) / 2 + ny / l * -12 + 3)}" text-anchor="middle" style="font:700 10px system-ui;fill:var(--ink2);opacity:.8">B${m.k + 1}</text>`; }).join(''); }
+  function reactions(g) {
+    if (!F.res) return ''; const U = A.U(), f = (v) => A.fmt(v, 2); let o = '';
+    F.res.reactions.forEach((r) => { const p = g.P(F.b.nodes[r.n].x, F.b.nodes[r.n].y), ln = []; if (r.rx != null && Math.abs(r.rx) > 1e-9) ln.push(`Rx=${f(Math.abs(r.rx))} ${U.F} ${r.rx >= 0 ? '→' : '←'}`); if (r.ry != null) ln.push(`Ry=${f(Math.abs(r.ry))} ${U.F} ${r.ry >= 0 ? '↑' : '↓'}`); if (r.mz != null && Math.abs(r.mz) > 1e-9) ln.push(`M=${f(Math.abs(r.mz))} ${U.M} ${r.mz >= 0 ? '↺' : '↻'}`);
+      ln.forEach((t, i) => { o += txt(Math.min(Math.max(p[0], 60), g.W - 60), p[1] + 40 + i * 13, t, 'var(--react)', 'middle', 11); }); });
+    return o;
+  }
+  function sketch(W) { const g = geo(W); return wrap(g, frameLines(g) + supports(g) + loadsSvg(g) + nodesSvg(g) + memLabels(g) + reactions(g) + cursorG(), 'role="img" aria-label="Esquema del pórtico con cargas y reacciones"'); }
+  const cursorG = () => '<g class="fcur" visibility="hidden"><circle r="7" style="fill:none;stroke:var(--ink);stroke-width:2"/><circle r="2" style="fill:var(--ink)"/></g>';
+  function diagramSvg(W, k) {
+    const g = geo(W), res = F.res, flip = flipOf(k), sign = (k === 'M' ? -1 : 1) * (flip ? -1 : 1), col = KIND[k][1]; let mx = 0;
+    res.members.forEach((m) => { const d = m.diag[k]; mx = Math.max(mx, Math.abs(d.max.value), Math.abs(d.min.value)); });
+    const kk = mx > 0 ? Math.min(38, 0.18 * Math.max(g.Hm, g.Wm) * g.s) / mx : 0; let o = frameLines(g, true) + supports(g), used = [];
+    F.b.mem.forEach((m, mi) => { const d = res.members[mi].diag[k], pts = d.polyline(24), a = g.P(F.b.nodes[m.a].x, F.b.nodes[m.a].y), ex = [m.c, -m.s], ny = [-m.s * -1 * -1, 0]; const ly = [-m.s, -m.c]; void ny;
+      const at = (x, v) => [a[0] + ex[0] * x * g.s + ly[0] * v * kk * sign, a[1] + ex[1] * x * g.s + ly[1] * v * kk * sign], base = (x) => at(x, 0);
+      const line = pts.map((p) => at(p[0], p[1])), poly = line.map((p, i) => `${i ? 'L' : 'M'}${r1(p[0])},${r1(p[1])}`).join('');
+      o += `<path d="${poly}L${r1(base(m.L)[0])},${r1(base(m.L)[1])}L${r1(base(0)[0])},${r1(base(0)[1])}Z" style="fill:${col};fill-opacity:.16"/><path d="${poly}" style="fill:none;stroke:${col};stroke-width:2;stroke-linejoin:round"/>`;
+      const cand = [[0, d.at(0, 1)], [m.L, d.at(m.L, -1)]]; const am = d.absMax.at[0]; if (am && !d.isZero) cand.push([(am.a + am.b) / 2, d.absMax.value]);
+      cand.forEach(([x, v]) => { if (Math.abs(v) < 0.04 * mx || !(mx > 0)) return; const p = at(x, v), off = [ly[0] * sign * Math.sign(v) * 12, ly[1] * sign * Math.sign(v) * 12 + 4]; const q = [p[0] + off[0], p[1] + off[1]]; if (used.some((u) => Math.hypot(u[0] - q[0], u[1] - q[1]) < 24)) return; used.push(q); o += `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="2.6" style="fill:${col}"/>` + txt(q[0], q[1], A.fmt(v, 2), col, 'middle', 11); }); });
+    const mark = (e, lbl) => { if (!e || !Number.isFinite(e.v) || Math.abs(e.v) < 1e-12) return ''; const m = F.b.mem[e.mem], a = g.P(F.b.nodes[m.a].x, F.b.nodes[m.a].y), x = e.at ? (e.at.a + e.at.b) / 2 : 0, p = [a[0] + m.c * x * g.s + (-m.s) * e.v * kk * sign, a[1] - m.s * x * g.s + (-m.c) * e.v * kk * sign]; return `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="5.5" style="fill:${col};stroke:var(--sf);stroke-width:2"/>`; };
+    const ex = res.ext[k]; if (!ex.zero) o += mark(ex.max) + mark(ex.min);
+    const head = `<text x="12" y="20" style="font:700 12.5px system-ui;fill:var(--ink)">${k} · ${KIND[k][0]} <tspan style="font-weight:500;fill:var(--ink2)">[${k === 'M' ? A.U().M : A.U().F}]${flip ? ' · invertido' : ''}</tspan></text>`;
+    const note = ex.zero ? txt(g.W / 2, 40, `${k} = 0 en todo el pórtico`, 'var(--ink2)') : txt(g.W / 2, g.Hpx - 8, `Máx ${A.fmt(ex.max.v, 2)} (B${ex.max.mem + 1}) · Mín ${A.fmt(ex.min.v, 2)} (B${ex.min.mem + 1})`, col, 'middle', 11.5);
+    return wrap(g, head + o + nodesSvg(g) + memLabels(g) + note + cursorG(), `role="img" aria-label="${KIND[k][0]}"`);
+  }
+  function deformedSvg(W) {
+    const g = geo(W), res = F.res; let mxd = 0; const samples = res.members.map((m) => { const arr = []; for (let i = 0; i <= 24; i++) { const x = m.L * i / 24, d = m.defl(x), wx = d.u * m.ex[0] + d.w * m.ey[0], wy = d.u * m.ex[1] + d.w * m.ey[1]; arr.push([x, wx, wy]); mxd = Math.max(mxd, Math.hypot(wx, wy)); } return arr; });
+    const kd = mxd > 0 ? 0.08 * Math.max(g.Hm, g.Wm) / mxd : 0; let o = frameLines(g, true) + supports(g);
+    samples.forEach((arr, mi) => { const m = F.b.mem[mi], A0 = F.b.nodes[m.a]; const d = arr.map(([x, wx, wy], i) => { const p = g.P(A0.x + m.c * x + kd * wx, A0.y + m.s * x + kd * wy); return `${i ? 'L' : 'M'}${r1(p[0])},${r1(p[1])}`; }).join(''); o += `<path d="${d}" style="fill:none;stroke:var(--cw);stroke-width:3;stroke-linejoin:round"/>`; });
+    const U = A.U(), head = `<text x="12" y="20" style="font:700 12.5px system-ui;fill:var(--ink)">Deformada <tspan style="font-weight:500;fill:var(--ink2)">(escala ×${A.fmt(kd, 1)})</tspan></text>`;
+    const note = txt(g.W / 2, g.Hpx - 8, `Desplazamiento máximo = ${A.fmt(mxd * U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000), 3)} ${U.d}`, 'var(--cw)', 'middle', 11.5);
+    return wrap(g, head + o + nodesSvg(g) + note + cursorG(), 'role="img" aria-label="Deformada del pórtico"');
+  }
+
+  /* ── cursor y lectura ── */
+  const flipBtn = (k) => `<button class="flip" data-fflip="${k}" title="Invertir el lado positivo de este gráfico">⇅ Invertir</button>`;
+  function values(mi, x) { const m = F.res.members[mi], L = m.L, side = x >= L * (1 - 1e-9) ? -1 : 1; const d = m.defl(x); return { N: m.diag.N.at(x, side), V: m.diag.V.at(x, side), M: m.diag.M.at(x, side), disp: Math.hypot(d.u * m.ex[0] + d.w * m.ey[0], d.u * m.ex[1] + d.w * m.ey[1]) }; }
+  function applyCursor() {
+    if (!F || !F.res) return; const m = F.b.mem[cur.mem]; if (!m) return; const x = Math.min(Math.max(cur.x, 0), m.L);
+    A.$$('#frame-diag svg[data-fr]').forEach((s) => { const [sc, mx, mt, x0, y0, Hm, W, Wm] = s.dataset.geo.split(',').map(Number), ox = (W - 2 * mx - Wm * sc) / 2, A0 = F.b.nodes[m.a], px = mx + ox + (A0.x + m.c * x - x0) * sc, py = mt + Hm * sc - (A0.y + m.s * x - y0) * sc, g = s.querySelector('.fcur'); if (!g) return; g.setAttribute('visibility', 'visible'); g.setAttribute('transform', `translate(${px.toFixed(1)},${py.toFixed(1)})`); });
+    const v = values(cur.mem, x), U = A.U(), c = (k, col, t) => `<div style="--c:${col}"><small>${k}</small>${t}</div>`, dd = v.disp * U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000);
+    A.$('#readout').innerHTML = `<div><small>Barra</small>B${m.k + 1}</div><div><small>x</small>${A.fmt(x, 3)} ${U.L}</div>${c('N', 'var(--cn)', A.fmt(v.N))}${c('V', 'var(--cv)', A.fmt(v.V))}${c('M', 'var(--cm)', A.fmt(v.M))}${c('δ ' + U.d, 'var(--cw)', A.fmt(dd, 3))}`;
+  }
+  function pick(s, e) {
+    const [sc, mx, mt, x0, y0, Hm, W, Wm] = s.dataset.geo.split(',').map(Number), r = s.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k, ox = (W - 2 * mx - Wm * sc) / 2; let best = null;
+    F.b.mem.forEach((m, i) => { const A0 = F.b.nodes[m.a], ax = mx + ox + (A0.x - x0) * sc, ay = mt + Hm * sc - (A0.y - y0) * sc, dx = m.c * sc, dy = -m.s * sc, L = m.L; let t = ((px - ax) * dx + (py - ay) * dy) / (sc * sc * L * L); t = Math.min(Math.max(t, 0), 1); const qx = ax + dx * L * t, qy = ay + dy * L * t, d = Math.hypot(px - qx, py - qy); if (!best || d < best.d) best = { d, i, x: t * L }; });
+    if (best) { cur.mem = best.i; cur.x = best.x; cur.user = true; applyCursor(); }
+  }
+
+  /* ── vistas ── */
+  function views() { if (!F) return; preview(); diag(); stress(); }
+  function preview() { const el = A.$('#prev'), W = el.clientWidth; if (!W) return; if (!F.b.ok) { el.innerHTML = '<p class="hint">Agregue nudos y barras.</p>'; return; } try { el.innerHTML = sketch(Math.max(W, 280)); } catch (e) { el.innerHTML = ''; } }
+  function diag() {
+    const host = A.$('#fr-sk'), W = host.clientWidth; if (!W) return; let m = '';
+    if (F.err) m += `<div class="banner e"><b>No se puede calcular.</b> ${A.esc(F.err.message)}</div>`;
+    const n = Object.keys(F.b.issues).length; if (n) m += `<div class="banner">${n} dato(s) por corregir; no se consideran en el cálculo.</div>`;
+    A.$('#msg').innerHTML = m; A.$('#msg2').innerHTML = m;
+    const ok = !!F.res; ['#readout', '#fr-N', '#fr-V', '#fr-M', '#fr-D', '#fr-tbl'].forEach((s) => { A.$(s).hidden = !ok; });
+    host.innerHTML = F.b.ok ? sketch(W) : ''; if (!ok) return;
+    for (const k of ['N', 'V', 'M']) A.$('#fr-' + k).innerHTML = diagramSvg(W, k) + flipBtn(k);
+    A.$('#fr-D').innerHTML = deformedSvg(W);
+    A.$('#fr-tbl').innerHTML = tables(); applyCursor();
+  }
+  function tables() {
+    const U = A.U(), r = F.res, f = (v) => (v == null ? '<span style="color:var(--ink2)">—</span>' : A.fx(v)), dm = U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000);
+    const rr = r.reactions.map((q) => `<tr><td><b>N${q.n + 1}</b> <small>${SUP[q.type]}</small></td><td>${f(q.rx)}</td><td>${f(q.ry)}</td><td>${f(q.mz)}</td></tr>`).join('');
+    const nd = r.nodes.map((n, i) => `<tr><td><b>N${i + 1}</b></td><td>${A.fx(r.u[i * 3] * dm, 3)}</td><td>${A.fx(r.u[i * 3 + 1] * dm, 3)}</td><td>${A.fx(r.u[i * 3 + 2], 5)}</td></tr>`).join('');
+    const ef = r.members.map((m, i) => { const p = m.p; return `<tr><td><b>B${F.b.mem[i].k + 1}</b></td><td>${A.fx(-p[0])}</td><td>${A.fx(p[1])}</td><td>${A.fx(-p[2])}</td><td>${A.fx(p[3])}</td><td>${A.fx(-p[4])}</td><td>${A.fx(p[5])}</td></tr>`; }).join('');
+    const ex = ['N', 'V', 'M'].map((k) => { const e = r.ext[k], u = k === 'M' ? U.M : U.F; return e.zero ? `<tr><td><b>${k}</b></td><td colspan="4" style="text-align:center;color:var(--ink2)">Nulo</td></tr>` : `<tr><td><b style="color:${KIND[k][1]}">${k}</b> <small>${u}</small></td><td><b>${A.fx(e.max.v)}</b></td><td>B${e.max.mem + 1}</td><td><b>${A.fx(e.min.v)}</b></td><td>B${e.min.mem + 1}</td></tr>`; }).join('');
+    const eq = Math.max(Math.abs(r.equil[0]), Math.abs(r.equil[1]), Math.abs(r.equil[2])) / (r.refF || 1);
+    return `<div class="tw"><table><caption>Reacciones</caption><thead><tr><th>Nudo</th><th>Rx [${U.F}]</th><th>Ry [${U.F}]</th><th>M [${U.M}]</th></tr></thead><tbody>${rr}</tbody></table><p class="hint">Rx (+) → · Ry (+) ↑ · M (+) antihorario · equilibrio global: ${eq < 1e-8 ? 'verificado ✓' : 'residual ' + eq.toExponential(1)}</p></div>
+    <div class="tw"><table><caption>Máximos y mínimos de los diagramas</caption><thead><tr><th>Diagrama</th><th>Máx</th><th>en</th><th>Mín</th><th>en</th></tr></thead><tbody>${ex}</tbody></table></div>
+    <div class="tw"><table><caption>Esfuerzos en los extremos de cada barra</caption><thead><tr><th>Barra</th><th>N ini</th><th>V ini</th><th>M ini</th><th>N fin</th><th>V fin</th><th>M fin</th></tr></thead><tbody>${ef}</tbody></table><p class="hint">N en [${U.F}] (+ tracción), V en [${U.F}], M en [${U.M}] (+ tracciona la fibra −y local). Barras orientadas de izquierda a derecha y de abajo hacia arriba.</p></div>
+    <div class="tw"><table><caption>Desplazamientos de los nudos</caption><thead><tr><th>Nudo</th><th>ux [${U.d}]</th><th>uy [${U.d}]</th><th>θ [rad]</th></tr></thead><tbody>${nd}</tbody></table></div>`;
+  }
+
+  /* ── esfuerzos (reutiliza las rutinas de sección de la app) ── */
+  function stress() {
+    const sel = A.$('#st-sel'), b = F.b, res = F.res, ids = ['#st-tbl', '#st-mohr', '#st-env'];
+    if (!res) { ids.forEach((s) => { A.$(s).hidden = true; }); sel.innerHTML = '<p class="hint">Corrija los datos para calcular esfuerzos.</p>'; return; }
+    if (!b.sp) { ids.forEach((s) => { A.$(s).hidden = true; }); sel.innerHTML = '<p class="hint">Defina una sección válida en «Datos» para calcular esfuerzos.</p>'; return; }
+    ids.forEach((s) => { A.$(s).hidden = false; }); const U = A.U(), m = F.b.mem[cur.mem], x = Math.min(Math.max(cur.x, 0), m.L), v = values(cur.mem, x), kk = U.fS, fF = U.fF, fM = U.fF * U.fL;
+    const r = S.atSection(b.sp, v.V * fF, v.M * fM, v.N * fF, 0); for (const q of ['sN', 'sB', 'tV', 'tT']) r[q] *= kk; for (const pp of Object.values(r.points)) for (const q of ['sx', 'sy', 'tau', 'center', 'R', 's1', 's2', 'tmax', 'vm', 'tresca']) pp[q] *= kk;
+    const pl = r.points[cur.pt], sy = b.syU, fx = A.fx, PN = { top: 'Fibra +y local', na: 'Eje neutro', bottom: 'Fibra −y local' };
+    sel.innerHTML = `<h2>Sección de análisis</h2><div class="grid2"><label class="f">Barra<select id="fs-m">${F.b.mem.map((q, i) => `<option value="${i}"${i === cur.mem ? ' selected' : ''}>B${q.k + 1}</option>`).join('')}</select></label><label class="f">Distancia desde el inicio <span class="u">${U.L}</span><input id="fs-x" inputmode="decimal" value="${A.fmt(x, 3)}"></label></div><input type="range" id="fs-r" min="0" max="${m.L}" step="${m.L / 400}" value="${x}" aria-label="Posición de la sección"><p class="hint">Solicitaciones: N = ${fx(v.N)} ${U.F} · V = ${fx(v.V)} ${U.F} · M = ${fx(v.M)} ${U.M}. También puede tocar una barra en «Diagramas».</p>`;
+    const row = (k, p) => `<tr><td><b>${PN[k]}</b></td><td>${fx(p.sx)}</td><td>${fx(p.tau)}</td><td>${fx(p.s1)}</td><td>${fx(p.s2)}</td><td>${fx(p.tmax)}</td><td>${fx(p.vm)}</td><td>${sy > 0 ? fx(sy / Math.max(p.vm, 1e-12), 2) : '—'}</td></tr>`;
+    A.$('#st-tbl').innerHTML = `<h2>Esfuerzos en la sección (${U.S})</h2><div class="kv"><span>Axial σ = N/A</span><b>${fx(r.sN)} ${U.S}</b><span>Flexión σ = M·c/I (borde)</span><b>±${fx(Math.abs(r.sB))} ${U.S}</b><span>Cortante τ = V·Q/(I·b) (eje neutro)</span><b>${fx(r.tV)} ${U.S}</b></div><div class="tw" style="margin-top:12px"><table><thead><tr><th>Punto</th><th>σ</th><th>τ</th><th>σ₁</th><th>σ₂</th><th>τmáx</th><th>σ von Mises</th><th>n</th></tr></thead><tbody>${Object.entries(r.points).map(([k, p]) => row(k, p)).join('')}</tbody></table></div><p class="hint">σ: normal total (axial + flexión; + tracción). n = σy / σ von Mises.</p>`;
+    A.$('#st-mohr').innerHTML = `<h2>Círculo de Mohr</h2><div class="sel">${Object.keys(PN).map((k) => `<button data-fpt="${k}" role="radio" aria-checked="${cur.pt === k}">${PN[k]}</button>`).join('')}</div>${A.mohr(pl, Math.min(560, A.$('#st-mohr').clientWidth || 340))}<div class="kv"><span>σ₁</span><b>${fx(pl.s1)} ${U.S}</b><span>σ₂</span><b>${fx(pl.s2)} ${U.S}</b><span>τmáx = R</span><b>${fx(pl.tmax)} ${U.S}</b><span>θp</span><b>${fx(pl.thetaP, 1)}°</b><span>von Mises</span><b>${fx(pl.vm)} ${U.S}</b><span>Tresca</span><b>${fx(pl.tresca)} ${U.S}</b></div>`;
+    // envolvente de todo el pórtico
+    const best = {}; let nmin = Infinity;
+    res.members.forEach((mm, i) => { const sc = (d, k) => ({ at: (xx, sd) => d.at(xx, sd) * k }), sres = { L: mm.L, breakpoints: [0, mm.L], diagrams: { V: sc(mm.diag.V, fF), M: sc(mm.diag.M, fM), N: sc(mm.diag.N, fF), T: { at: () => 0 } } }, e = S.envelope(b.sp, sres, b.sy > 0 ? b.sy : 0);
+      for (const k of ['sT', 'sC', 'tV', 'vm', 'tresca', 'sB']) { const val = e[k].v * kk; const cmp = k === 'sC' ? val < (best[k] ? best[k].v : Infinity) : Math.abs(val) > Math.abs(best[k] ? best[k].v : 0) || (k === 'sT' && val > (best[k] ? best[k].v : -Infinity)); if (!best[k] || (k === 'sT' ? val > best[k].v : cmp)) best[k] = { v: val, x: e[k].x, mem: i, pt: e[k].pt }; } nmin = Math.min(nmin, e.n); });
+    const w = (o) => `B${F.b.mem[o.mem].k + 1} · x=${A.fmt(o.x, 2)} · ${o.pt === 'na' ? 'E.N.' : 'borde'}`, nsf = (n) => (!isFinite(n) ? '—' : `<b class="${n >= 1 ? 'ok' : 'no'}">${A.fmt(n, 2)}${n >= 1 ? ' ✓' : ' ✗'}</b>`);
+    A.$('#st-env').innerHTML = `<h2>Esfuerzos críticos en todo el pórtico</h2><div class="tw"><table><thead><tr><th>Esfuerzo</th><th>${U.S}</th><th>Dónde</th></tr></thead><tbody><tr><td>Tracción máxima σ</td><td><b>${fx(best.sT.v)}</b></td><td>${w(best.sT)}</td></tr><tr><td>Compresión máxima σ</td><td><b>${fx(best.sC.v)}</b></td><td>${w(best.sC)}</td></tr><tr><td>Cortante τ = VQ/Ib</td><td><b>${fx(best.tV.v)}</b></td><td>${w(best.tV)}</td></tr><tr><td>von Mises máx</td><td><b>${fx(best.vm.v)}</b></td><td>${w(best.vm)}</td></tr><tr><td>Tresca máx</td><td><b>${fx(best.tresca.v)}</b></td><td>${w(best.tresca)}</td></tr></tbody></table></div><div class="kv"><span>Factor de seguridad (von Mises), σy = ${A.fmt(sy)} ${U.S}</span>${nsf(best.vm.v > 0 ? sy / best.vm.v : Infinity)}<span>Factor de seguridad (Tresca)</span>${nsf(best.tresca.v > 0 ? sy / best.tresca.v : Infinity)}</div>`;
+  }
+
+  /* ── eventos ── */
+  function setMode(mode) {
+    const st = A.st(); st.mode = mode; if (!st.fr) st.fr = defaults(); const fm = mode === 'frame';
+    A.$$('[data-mode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
+    ['#beam-data'].forEach((s) => { A.$(s).hidden = fm; }); A.$('#frame-data').hidden = !fm; A.$('#beam-diag').hidden = fm; A.$('#frame-diag').hidden = !fm;
+    A.$('#b-reset').title = 'Limpiar todo'; A.save(); if (fm) { forms(); compute(); } else { A.renderForms(); A.compute(); }
+  }
+  function init(api) {
+    A = api; const $ = A.$;
+    $('#modes').onclick = (e) => { const b = e.target.closest('[data-mode]'); if (b && b.dataset.mode !== A.st().mode) setMode(b.dataset.mode); };
+    document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.fid || t.type === 'checkbox' || t.tagName === 'SELECT') return; const fr = A.st().fr, id = t.dataset.fid;
+      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (it) { it[t.dataset.k] = t.value; later(); } });
+    document.addEventListener('change', (e) => { const t = e.target; if (!t.dataset || !t.dataset.fid) return; const fr = A.st().fr, id = t.dataset.fid;
+      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (!it) return; it[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; forms(); compute(); });
+    let raf = 0; const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; compute(); }); };
+    $('#frame-data').addEventListener('click', (e) => {
+      const st = A.st(), fr = st.fr, b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'fr-gen-go') { const snap = JSON.stringify(st); const m = gen(fr.gen); fr.nodes = m.nodes; fr.members = m.members; fr.loads = []; forms(); compute(); A.toast('Pórtico generado (se quitaron las cargas)', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); forms(); compute(); } }); return; }
+      if (b.id === 'fr-add-n') { const l = fr.nodes[fr.nodes.length - 1]; fr.nodes.push({ id: A.uid(), x: l ? String(+(+l.x + 1).toPrecision(8) || 0) : '0', y: l ? l.y : '0', sup: '' }); forms(); compute(); return; }
+      if (b.id === 'fr-add-m') { fr.members.push({ id: A.uid(), a: fr.nodes[0] ? fr.nodes[0].id : '', b: fr.nodes[1] ? fr.nodes[1].id : '', hA: false, hB: false }); forms(); compute(); return; }
+      if (b.dataset.fadd) { fr.loads.push(newLoad(b.dataset.fadd, fr)); forms(); compute(); return; }
+      if (b.dataset.fdel) { const [t, id] = b.dataset.fdel.split(':'), snap = JSON.stringify(st); if (t === 'n') { fr.nodes = fr.nodes.filter((q) => q.id !== id); fr.members = fr.members.filter((q) => q.a !== id && q.b !== id); fr.loads = fr.loads.filter((q) => q.node !== id); } else if (t === 'm') { fr.members = fr.members.filter((q) => q.id !== id); fr.loads = fr.loads.filter((q) => q.mem !== id); } else fr.loads = fr.loads.filter((q) => q.id !== id); forms(); compute(); A.toast('Eliminado', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); forms(); compute(); } }); return; }
+      if (b.matches('.seg button') && b.dataset.fid) { const it = fr.loads.find((q) => q.id === b.dataset.fid); if (!it) return; it[b.dataset.k] = b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v; forms(); compute(); }
+    });
+    $('#frame-diag').addEventListener('click', (e) => { const f = e.target.closest('[data-fflip]'); if (!f) return; const fr = A.st().fr; fr.flip = fr.flip || {}; fr.flip[f.dataset.fflip] = !fr.flip[f.dataset.fflip]; A.save(); diag(); });
+    let drag = null; const fd = $('#frame-diag');
+    fd.addEventListener('pointerdown', (e) => { const s = e.target.closest('svg[data-fr]'); if (!s || !F || !F.res) return; drag = s; try { s.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } pick(s, e); });
+    fd.addEventListener('pointermove', (e) => { if (!F || !F.res) return; if (drag) pick(drag, e); else if (e.pointerType === 'mouse') { const s = e.target.closest('svg[data-fr]'); if (s) pick(s, e); } });
+    fd.addEventListener('pointerup', () => { drag = null; }); fd.addEventListener('pointercancel', () => { drag = null; });
+    $('#p-stress').addEventListener('click', (e) => { if (A.st().mode !== 'frame') return; const b = e.target.closest('[data-fpt]'); if (b) { cur.pt = b.dataset.fpt; stress(); } });
+    document.addEventListener('input', (e) => { const t = e.target; if (A.st().mode !== 'frame' || !F || !F.res) return; if (t.id === 'fs-r') { cur.x = +t.value; cur.user = true; applyCursor(); stress(); } else if (t.id === 'fs-x') { const m = F.b.mem[cur.mem], v = A.expr(t.value, m.L); if (Number.isFinite(v)) { cur.x = Math.min(Math.max(v, 0), m.L); cur.user = true; applyCursor(); } } });
+    document.addEventListener('change', (e) => { if (e.target.id === 'fs-m' && A.st().mode === 'frame') { cur.mem = +e.target.value; cur.x = 0; cur.user = true; applyCursor(); stress(); } });
+  }
+  /* ── conversión de unidades y ejemplos ── */
+  function convert(o, n, fF, fL) { const fr = A.st().fr, cv = A.cv; if (!fr) return; fr.nodes.forEach((q) => { q.x = cv(q.x, fL); q.y = cv(q.y, fL); }); const g = fr.gen; g.w = cv(g.w, fL); g.h = cv(g.h, fL);
+    fr.loads.forEach((l) => { for (const k of ['x', 'x1', 'x2']) if (k in l) l[k] = cv(l[k], fL); for (const k of ['F']) if (k in l) l[k] = cv(l[k], fF); for (const k of ['q1', 'q2']) if (k in l) l[k] = cv(l[k], fF / fL); if ('M' in l) l.M = cv(l.M, fF * fL); }); }
+  function examples() {
+    const mk = (g, loadsFn) => () => { const fr = gen(Object.assign(defGen(), g)); fr.gen = Object.assign(defGen(), g); fr.flip = {}; fr.loads = loadsFn(fr); return { mode: 'frame', fr }; };
+    const top = (fr, nb, j) => fr.nodes[j * (nb + 1)], beam = (fr, i) => fr.members[fr.members.length - 1 - i];
+    return [
+      ['Pórtico simple con carga lateral y gravedad', '1 crujía, 1 piso: viento 10 kN y q = 10 kN/m en la viga', mk({}, (fr) => [{ id: A.uid(), k: 'nf', node: fr.nodes[2].id, F: '10', a: '0', quad: 'dr' }, { id: A.uid(), k: 'md', mem: beam(fr, 0).id, x1: '0', x2: 'L', q1: '10', q2: '10', lin: false, dir: 'down' }])],
+      ['Pórtico de 2 pisos y 2 crujías', 'Cargas laterales por piso y gravedad en las vigas', mk({ bays: '2', stories: '2', w: '5', h: '3.5' }, (fr) => [{ id: A.uid(), k: 'nf', node: top(fr, 2, 1).id, F: '8', a: '0', quad: 'dr' }, { id: A.uid(), k: 'nf', node: top(fr, 2, 2).id, F: '15', a: '0', quad: 'dr' }, ...[0, 1, 2, 3].map((i) => ({ id: A.uid(), k: 'md', mem: beam(fr, i).id, x1: '0', x2: 'L', q1: '12', q2: '12', lin: false, dir: 'down' }))])],
+      ['Pórtico articulado en la base', 'Bases articuladas: mayor momento en la viga', mk({ base: 'pin' }, (fr) => [{ id: A.uid(), k: 'md', mem: beam(fr, 0).id, x1: '0', x2: 'L', q1: '15', q2: '15', lin: false, dir: 'down' }])],
+    ];
+  }
+  window.FrameUI = { csvRows, init, compute, forms, views, applyCursor, defaults, examples, convert, setMode, get result() { return F; }, KIND };
+})();

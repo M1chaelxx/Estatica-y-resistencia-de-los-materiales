@@ -149,5 +149,5 @@
     let mx = pts[0], mn = pts[0]; for (const p of pts) { if (p[1] > mx[1]) mx = p; if (p[1] < mn[1]) mn = p; }
     return { at: f, points: pts, max: mx, min: mn, absMax: Math.abs(mx[1]) >= Math.abs(mn[1]) ? mx : mn };
   }
-  return { solve, deflection, BeamError };
+  return { solve, deflection, BeamError, solveLinear, makeDiagram: diagram, shapeN, shapeD, ev };
 });

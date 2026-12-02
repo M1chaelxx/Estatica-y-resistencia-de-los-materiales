@@ -27,9 +27,11 @@
   <button role="tab" data-tab="diag" aria-selected="false">2 · Diagramas</button>
   <button role="tab" data-tab="stress" aria-selected="false">3 · Esfuerzos</button>
 </nav>
+<div class="modes" id="modes" role="radiogroup" aria-label="Tipo de estructura"><button data-mode="beam" role="radio" aria-checked="true">Viga</button><button data-mode="frame" role="radio" aria-checked="false">Pórtico</button></div>
 <main>
   <section id="p-data" class="panel on">
     <div class="card sticky"><div id="prev"></div></div>
+    <div id="beam-data">
     <div class="card"><h2>Viga y apoyos</h2>
       <div id="presets" class="presets"></div>
       <label class="f">Longitud total L <span class="u" id="t-L">m</span><input id="in-L" inputmode="decimal" autocomplete="off"></label>
@@ -42,6 +44,13 @@
         <button data-add="point">↓ Puntual</button><button data-add="dist">≋ Distribuida</button><button data-add="ang">↘ Con ángulo</button><button data-add="mom">↻ Momento</button><button data-add="tor">⇉ Torsión</button>
       </div>
       <div id="loads"></div><p id="noload" class="hint">Agregue cargas con los botones de arriba.</p>
+    </div>
+    </div>
+    <div id="frame-data" hidden>
+      <div class="card"><h2>Generar pórtico</h2><p class="hint">Crea nudos y barras de varios pisos y crujías; después puede agregar, mover o quitar lo que quiera.</p><div id="fr-gen"></div></div>
+      <div class="card"><div class="subh"><h2>Nudos y apoyos</h2><button id="fr-add-n" class="mini">+ Nudo</button></div><div id="fr-nodes"></div></div>
+      <div class="card"><div class="subh"><h2>Barras</h2><button id="fr-add-m" class="mini">+ Barra</button></div><p class="hint">Las barras se orientan solas de izquierda a derecha y de abajo hacia arriba; las posiciones se miden desde ese inicio.</p><div id="fr-members"></div></div>
+      <div class="card"><h2>Cargas</h2><div class="adds"><button data-fadd="nf">↘ Fuerza en nudo</button><button data-fadd="nm">↻ Momento en nudo</button><button data-fadd="mp">↓ Puntual en barra</button><button data-fadd="md">≋ Distribuida en barra</button><button data-fadd="mm">↻ Momento en barra</button></div><div id="fr-loads"></div><p id="fr-noload" class="hint">Agregue cargas con los botones de arriba.</p></div>
     </div>
     <div class="card"><h2>Unidades</h2><div class="grid2"><label class="f">Fuerza<select id="u-F"></select></label><label class="f">Longitud de la viga<select id="u-L"></select></label><label class="f">Dimensiones de la sección<select id="u-sl"></select></label><label class="f">Esfuerzos y módulo E<select id="u-S"></select></label></div><p class="hint">Al cambiar de unidades, los valores numéricos ya escritos se convierten automáticamente.</p></div>
     <div class="card"><h2>Sección transversal y material</h2>
@@ -59,9 +68,12 @@
   <section id="p-diag" class="panel">
     <div id="msg"></div>
     <div id="readout" class="readout"></div>
+    <div id="frame-diag" hidden><div class="card flush" id="fr-sk"></div><div class="card flush" id="fr-N"></div><div class="card flush" id="fr-V"></div><div class="card flush" id="fr-M"></div><div class="card flush" id="fr-D"></div><div class="card" id="fr-tbl"></div></div>
+    <div id="beam-diag">
     <div class="card flush" id="sk"></div>
     <div class="card flush" id="g-V"></div><div class="card flush" id="g-M"></div><div class="card flush" id="g-N"></div><div class="card flush" id="g-T"></div><div class="card flush" id="g-W"></div>
     <div class="card" id="tbl"></div>
+    </div>
   </section>
 
   <section id="p-stress" class="panel">
@@ -75,6 +87,6 @@
 <dialog id="d-ex"><h2>Ejemplos</h2><div id="ex-list"></div><button data-close class="btn">Cerrar</button></dialog>
 <dialog id="d-dl"><h2>Descargar</h2><div class="dl"><button data-x="png" class="btn p">Imagen PNG (viga y diagramas)</button><button data-x="csv" class="btn">Datos CSV</button><button data-x="print" class="btn">PDF / imprimir</button></div><button data-close class="btn">Cerrar</button></dialog>
 <div id="toast" class="toast" hidden></div>
-<script src="js/engine.js"></script><script src="js/stress.js"></script><script src="js/app.js"></script>
+<script src="js/engine.js"></script><script src="js/frame.js"></script><script src="js/stress.js"></script><script src="js/frame-ui.js"></script><script src="js/app.js"></script>
 </body>
 </html>
