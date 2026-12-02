@@ -52,3 +52,5 @@ input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--brand)
 svg.fr{touch-action:none;cursor:crosshair}
 
 .card.nostick{position:static}
+
+@media(min-width:900px){#p-data.on{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0 16px;align-items:start}#p-data>*{grid-column:1}#p-data>.sticky{grid-column:2;grid-row:1 / span 12;position:sticky;top:112px;margin-bottom:0}}
