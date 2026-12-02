@@ -109,10 +109,10 @@
   function props() { A.props(F.b.sp); }
 
   /* ── geometría y dibujo ── */
-  function geo(W) {
+  function geo(W, maxH) {
     const ns = F.b.nodes.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y)); const xs = ns.map((n) => n.x), ys = ns.map((n) => n.y);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9), mx = 86, mt = 74, mb = 88;
-    let s = (W - 2 * mx) / Wm; if (Hm > 1e-8) s = Math.min(s, 520 / Hm); s = Math.min(s, 1e9);
+    let s = (W - 2 * mx) / Wm; if (Hm > 1e-8) s = Math.min(s, (maxH || 520) / Hm); s = Math.min(s, 1e9);
     const Hpx = Math.max(Hm * s, 1) + mt + mb;
     return { W, s, mx, mt, mb, x0, y0, Hpx, Wm, Hm, P: (x, y) => [mx + (x - x0) * s + (W - 2 * mx - Wm * s) / 2, mt + (Hm * s) - (y - y0) * s] };
   }
@@ -159,7 +159,7 @@
       ln.forEach((t, i) => { o += txt(Math.min(Math.max(p[0], 60), g.W - 60), p[1] + 40 + i * 13, t, 'var(--react)', 'middle', 11); }); });
     return o;
   }
-  function sketch(W) { const g = geo(W); return wrap(g, frameLines(g) + supports(g) + loadsSvg(g) + nodesSvg(g) + memLabels(g) + reactions(g) + cursorG(), 'role="img" aria-label="Esquema del pórtico con cargas y reacciones"'); }
+  function sketch(W, maxH) { const g = geo(W, maxH); return wrap(g, frameLines(g) + supports(g) + loadsSvg(g) + nodesSvg(g) + memLabels(g) + reactions(g) + cursorG(), 'role="img" aria-label="Esquema del pórtico con cargas y reacciones"'); }
   const cursorG = () => '<g class="fcur" visibility="hidden"><circle r="7" style="fill:none;stroke:var(--ink);stroke-width:2"/><circle r="2" style="fill:var(--ink)"/></g>';
   function diagramSvg(W, k) {
     const g = geo(W), res = F.res, flip = flipOf(k), sign = (k === 'M' ? -1 : 1) * (flip ? -1 : 1), col = KIND[k][1]; let mx = 0;
@@ -203,7 +203,7 @@
 
   /* ── vistas ── */
   function views() { if (!F) return; preview(); diag(); stress(); }
-  function preview() { const el = A.$('#prev'), W = el.clientWidth; if (!W) return; if (!F.b.ok) { el.innerHTML = '<p class="hint">Agregue nudos y barras.</p>'; return; } try { el.innerHTML = sketch(Math.max(W, 280)); } catch (e) { el.innerHTML = ''; } }
+  function preview() { const el = A.$('#prev'), W = el.clientWidth; if (!W) return; if (!F.b.ok) { el.innerHTML = '<p class="hint">Agregue nudos y barras.</p>'; return; } try { el.innerHTML = sketch(Math.max(W, 280), 190); } catch (e) { el.innerHTML = ''; } }
   function diag() {
     const host = A.$('#fr-sk'), W = host.clientWidth; if (!W) return; let m = '';
     if (F.err) m += `<div class="banner e"><b>No se puede calcular.</b> ${A.esc(F.err.message)}</div>`;
@@ -252,7 +252,7 @@
   function setMode(mode) {
     const st = A.st(); st.mode = mode; if (!st.fr) st.fr = defaults(); const fm = mode === 'frame';
     A.$$('[data-mode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
-    ['#beam-data'].forEach((s) => { A.$(s).hidden = fm; }); A.$('#frame-data').hidden = !fm; A.$('#beam-diag').hidden = fm; A.$('#frame-diag').hidden = !fm;
+    ['#beam-data'].forEach((s) => { A.$(s).hidden = fm; }); A.$('#frame-data').hidden = !fm; A.$('#prev').closest('.card').classList.toggle('nostick', fm); A.$('#beam-diag').hidden = fm; A.$('#frame-diag').hidden = !fm;
     A.$('#b-reset').title = 'Limpiar todo'; A.save(); if (fm) { forms(); compute(); } else { A.renderForms(); A.compute(); }
   }
   function init(api) {

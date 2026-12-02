@@ -50,3 +50,5 @@ input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--brand)
 .modes{display:flex;gap:2px;max-width:340px;margin:10px auto 0;background:var(--ln);border-radius:12px;padding:3px}.modes button{flex:1;min-height:40px;border:0;border-radius:10px;background:none;font-weight:700;color:var(--ink2)}.modes button[aria-checked=true]{background:var(--sf);color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.2)}
 .frow{display:grid;grid-template-columns:34px 1fr 1fr;gap:0 8px;align-items:end;background:var(--sf2);border:1px solid var(--ln);border-radius:12px;padding:6px 10px;margin-top:8px}.frow>b{align-self:center;font-size:13px}.frow select{grid-column:span 1}.frow>label:nth-of-type(3){grid-column:2 / span 2}.frow>button{border:0;background:none;font-size:22px;color:var(--ink2);height:44px}.frow.m{grid-template-columns:34px 1fr 1fr}.chk{display:flex;gap:6px;align-items:center;font-size:12.5px;grid-column:span 1;min-height:36px;margin-top:4px}.chk input{width:18px;height:18px}
 svg.fr{touch-action:none;cursor:crosshair}
+
+.card.nostick{position:static}
