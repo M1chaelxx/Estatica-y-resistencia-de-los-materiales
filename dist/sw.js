@@ -1,5 +1,5 @@
 /* Service worker: precache versionado y modo sin conexión. tools/build.js rellena VERSION y PRECACHE. */
-const VERSION = "06fcafc8b7";
+const VERSION = "d7a8375a7b";
 const PRECACHE = ["./","./css/styles.css","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./icons/icon-maskable-512.png","./icons/icon-maskable.svg","./icons/icon.svg","./index.html","./js/app.js","./js/engine.js","./js/frame-ui.js","./js/frame.js","./js/stress.js","./manifest.webmanifest"];
 const DEV = VERSION.startsWith('__'), CACHE = `resmat-${VERSION}`;
 self.addEventListener('install', (e) => { if (!DEV) e.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map((u) => c.add(new Request(u, { cache: 'reload' })))))); });

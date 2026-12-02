@@ -11,16 +11,19 @@
   const flipOf = (k) => !!(A.st().fr.flip && A.st().fr.flip[k]);
 
   /* ── generador y estado por defecto ── */
+  const list = (txt, n, def) => { const v = String(txt == null ? '' : txt).split(/[;\s]+/).filter(Boolean).map((t) => A.expr(t, NaN)).filter((x) => Number.isFinite(x) && x > 0); if (!v.length) return Array(n).fill(def); return v.length === 1 ? Array(n).fill(v[0]) : v; };
   function gen(g) {
-    const nb = Math.max(1, Math.min(10, Math.round(+g.bays) || 1)), ns = Math.max(1, Math.min(15, Math.round(+g.stories) || 1)), w = +g.w > 0 ? +g.w : 6, h = +g.h > 0 ? +g.h : 4;
+    const nb0 = Math.max(1, Math.min(10, Math.round(+g.bays) || 1)), ns0 = Math.max(1, Math.min(15, Math.round(+g.stories) || 1)), ws = list(g.w, nb0, 6), hs = list(g.h, ns0, 4), nb = ws.length, ns = hs.length;
+    const xs = [0], ys = [0]; ws.forEach((w) => xs.push(+(xs[xs.length - 1] + w).toPrecision(10))); hs.forEach((h) => ys.push(+(ys[ys.length - 1] + h).toPrecision(10)));
     const nodes = [], members = [], id = (i, j) => nodes.find((n) => n.key === `${i},${j}`);
-    for (let j = 0; j <= ns; j++) for (let i = 0; i <= nb; i++) nodes.push({ id: A.uid(), key: `${i},${j}`, x: String(+(i * w).toPrecision(8)), y: String(+(j * h).toPrecision(8)), sup: j === 0 ? g.base : '' });
+    for (let j = 0; j <= ns; j++) for (let i = 0; i <= nb; i++) nodes.push({ id: A.uid(), key: `${i},${j}`, x: String(xs[i]), y: String(ys[j]), sup: j === 0 ? g.base : '' });
     for (let j = 0; j < ns; j++) for (let i = 0; i <= nb; i++) members.push({ id: A.uid(), a: id(i, j).id, b: id(i, j + 1).id, hA: false, hB: false });
     for (let j = 1; j <= ns; j++) for (let i = 0; i < nb; i++) members.push({ id: A.uid(), a: id(i, j).id, b: id(i + 1, j).id, hA: false, hB: false });
     nodes.forEach((n) => { delete n.key; });
-    return { nodes, members };
+    return { nodes, members, nb, ns };
   }
   const defGen = () => ({ bays: '1', stories: '1', w: '6', h: '4', base: 'fixed' });
+  const defCant = () => ({ mem: '', x: 'L/2', len: '1.5', ang: '0', hinge: false, F: '', fdir: 'down', q: '', qdir: 'down' });
   function defaults() {
     const g = defGen(), m = gen(g), beam = m.members[m.members.length - 1].id;
     return Object.assign(m, { gen: g, flip: {}, loads: [{ id: A.uid(), k: 'nf', node: m.nodes[2 * 1 + 0].id, F: '10', a: '0', quad: 'dr' }, { id: A.uid(), k: 'md', mem: beam, x1: '0', x2: 'L', q1: '10', q2: '10', lin: false, dir: 'down' }] });
@@ -85,9 +88,11 @@
   function forms() {
     const st = A.st(), fr = st.fr, U = A.U(), nOpts = fr.nodes.map((n, i) => [n.id, `N${i + 1}`]), mOpts = fr.members.map((m, i) => [m.id, `B${i + 1}`]);
     const g = fr.gen;
-    A.$('#fr-gen').innerHTML = `<div class="grid2">${ff('gen', 'bays', 'Crujías (vanos)', g.bays)}${ff('gen', 'stories', 'Pisos', g.stories)}${ff('gen', 'w', 'Luz de cada crujía', g.w, U.L)}${ff('gen', 'h', 'Altura de cada piso', g.h, U.L)}</div>${sel('gen', 'base', g.base, [['fixed', 'Empotrado'], ['pin', 'Articulado']], 'Apoyos en la base')}<button class="btn" id="fr-gen-go">Generar pórtico</button>`;
-    A.$('#fr-nodes').innerHTML = fr.nodes.map((n, i) => `<div class="frow"><b>N${i + 1}</b>${ff(n.id, 'x', 'x', n.x, U.L)}${ff(n.id, 'y', 'y', n.y, U.L)}${sel(n.id, 'sup', n.sup, Object.entries(SUP), 'Apoyo')}<button data-fdel="n:${n.id}" aria-label="Eliminar nudo">×</button></div>`).join('') || '<p class="hint">Sin nudos.</p>';
-    A.$('#fr-members').innerHTML = fr.members.map((m, i) => `<div class="frow m"><b>B${i + 1}</b>${sel(m.id, 'a', m.a, [['', '—'], ...nOpts], 'Desde')}${sel(m.id, 'b', m.b, [['', '—'], ...nOpts], 'Hasta')}<label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula fin</label><button data-fdel="m:${m.id}" aria-label="Eliminar barra">×</button><span class="err" data-fe="${m.id}:a"></span><span class="err" data-fe="${m.id}:b"></span></div>`).join('') || '<p class="hint">Sin barras.</p>';
+    A.$('#fr-gen').innerHTML = `<div class="grid2">${ff('gen', 'bays', 'Crujías (vanos)', g.bays)}${ff('gen', 'stories', 'Pisos', g.stories)}</div>${ff('gen', 'w', 'Luz de cada crujía (una o varias)', g.w, U.L)}${ff('gen', 'h', 'Altura de cada piso (una o varias)', g.h, U.L)}<p class="hint">Escriba un valor para todas, o uno por crujía/piso separados por espacio o «;», por ejemplo <code>5 6 4,5</code>. El número de crujías o pisos se ajusta a la lista.</p>${sel('gen', 'base', g.base, [['fixed', 'Empotrado'], ['pin', 'Articulado']], 'Apoyos en la base')}<button class="btn" id="fr-gen-go">Generar pórtico</button>`;
+    A.$('#fr-nodes').innerHTML = fr.nodes.map((n, i) => `<div class="frow"><b>N${i + 1}</b>${ff(n.id, 'x', 'x', n.x, U.L)}${ff(n.id, 'y', 'y', n.y, U.L)}<button data-fdel="n:${n.id}" aria-label="Eliminar nudo">×</button><div class="span2">${sel(n.id, 'sup', n.sup, Object.entries(SUP), 'Apoyo')}</div></div>`).join('') || '<p class="hint">Sin nudos.</p>';
+    A.$('#fr-members').innerHTML = fr.members.map((m, i) => `<div class="frow"><b>B${i + 1}</b>${sel(m.id, 'a', m.a, [['', '—'], ...nOpts], 'Desde')}${sel(m.id, 'b', m.b, [['', '—'], ...nOpts], 'Hasta')}<button data-fdel="m:${m.id}" aria-label="Eliminar barra">×</button><div class="chks"><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula al inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula al final</label></div><span class="err" data-fe="${m.id}:a"></span><span class="err" data-fe="${m.id}:b"></span></div>`).join('') || '<p class="hint">Sin barras.</p>';
+    if (!fr.cant) fr.cant = defCant(); const cn = fr.cant; if (!fr.members.some((m) => m.id === cn.mem)) cn.mem = fr.members.length ? fr.members[0].id : '';
+    A.$('#fr-cant').innerHTML = `<p class="hint">Crea una barra empotrada en cualquier punto de otra barra (la divide en ese punto), con sus cargas si lo desea. La posición se mide desde el inicio de la barra (izquierda o abajo).</p>${sel('cant', 'mem', cn.mem, mOpts, 'Barra donde se empotra')}<div class="grid2">${ff('cant', 'x', 'Posición en la barra', cn.x, U.L)}${ff('cant', 'len', 'Longitud del voladizo', cn.len, U.L)}</div>${ff('cant', 'ang', 'Dirección (ángulo desde +x, antihorario)', cn.ang, '°')}<div class="seg"><button type="button" data-cang="180">← Izq.</button><button type="button" data-cang="0">→ Der.</button><button type="button" data-cang="90">↑ Arriba</button><button type="button" data-cang="270">↓ Abajo</button></div><label class="chk"><input type="checkbox" data-fid="cant" data-k="hinge"${cn.hinge ? ' checked' : ''}> Unión articulada (rótula) en lugar de empotrada</label><p class="hint" style="margin-top:10px"><b>Cargas opcionales:</b></p><div class="grid2">${ff('cant', 'F', 'Fuerza en el extremo', cn.F, U.F)}${ff('cant', 'q', 'Carga distribuida sobre el voladizo', cn.q, U.Q)}</div><div class="grid2"><div class="f">Dirección de la fuerza${fseg('cant', 'fdir', cn.fdir, [['down', '↓'], ['up', '↑'], ['right', '→'], ['left', '←']])}</div><div class="f">Dirección de q${fseg('cant', 'qdir', cn.qdir, [['down', '↓'], ['up', '↑'], ['pp', '⟂+'], ['pn', '⟂−']])}</div></div><button class="btn" id="fr-cant-go">Crear voladizo</button>`;
     const cnt = {};
     A.$('#fr-loads').innerHTML = fr.loads.map((l) => { cnt[l.k] = (cnt[l.k] || 0) + 1; let b = '';
       const quad = `<div class="f">Dirección${fseg(l.id, 'quad', l.quad, [['ul', '↖'], ['ur', '↗'], ['dl', '↙'], ['dr', '↘']])}</div>`;
@@ -248,6 +253,43 @@
     A.$('#st-env').innerHTML = `<h2>Esfuerzos críticos en todo el pórtico</h2><div class="tw"><table><thead><tr><th>Esfuerzo</th><th>${U.S}</th><th>Dónde</th></tr></thead><tbody><tr><td>Tracción máxima σ</td><td><b>${fx(best.sT.v)}</b></td><td>${w(best.sT)}</td></tr><tr><td>Compresión máxima σ</td><td><b>${fx(best.sC.v)}</b></td><td>${w(best.sC)}</td></tr><tr><td>Cortante τ = VQ/Ib</td><td><b>${fx(best.tV.v)}</b></td><td>${w(best.tV)}</td></tr><tr><td>von Mises máx</td><td><b>${fx(best.vm.v)}</b></td><td>${w(best.vm)}</td></tr><tr><td>Tresca máx</td><td><b>${fx(best.tresca.v)}</b></td><td>${w(best.tresca)}</td></tr></tbody></table></div><div class="kv"><span>Factor de seguridad (von Mises), σy = ${A.fmt(sy)} ${U.S}</span>${nsf(best.vm.v > 0 ? sy / best.vm.v : Infinity)}<span>Factor de seguridad (Tresca)</span>${nsf(best.tresca.v > 0 ? sy / best.tresca.v : Infinity)}</div>`;
   }
 
+  /* ── voladizo en cualquier punto de una barra ── */
+  const num = (v) => String(+(+v).toPrecision(10));
+  function createCantilever() {
+    const st = A.st(), fr = st.fr, cn = fr.cant, U = A.U(), expr = A.expr; const snap = JSON.stringify(st);
+    if (!F || !F.b) return; const bm = F.b.mem.find((m) => m.id === cn.mem); if (!bm) { A.toast('Elija una barra válida (y corrija sus datos).'); return; }
+    const L = bm.L, pos = expr(cn.x, L), len = expr(cn.len, L), ang = expr(cn.ang, L);
+    if (!(pos >= 0 && pos <= L * (1 + 1e-9))) { A.toast(`La posición debe estar entre 0 y ${A.fmt(L, 3)} ${U.L}.`); return; }
+    if (!(len > 0) || !Number.isFinite(ang)) { A.toast('Indique una longitud mayor que 0 y un ángulo válido.'); return; }
+    const m = fr.members.find((q) => q.id === cn.mem), ids = fr.nodes.map((n) => n.id), sId = ids[bm.a], eId = ids[bm.b], sN = F.b.nodes[bm.a], eN = F.b.nodes[bm.b];
+    Object.assign(m, { a: sId, b: eId, hA: bm.hA, hB: bm.hB }); // orientación normalizada (inicio = izquierda/abajo)
+    let attach;
+    if (pos <= 1e-9 * L) attach = sId; else if (pos >= L * (1 - 1e-9)) attach = eId;
+    else {
+      const t = pos / L, nn = { id: A.uid(), x: num(sN.x + (eN.x - sN.x) * t), y: num(sN.y + (eN.y - sN.y) * t), sup: '' }; fr.nodes.push(nn);
+      const m2 = { id: A.uid(), a: nn.id, b: eId, hA: false, hB: bm.hB }; m.b = nn.id; m.hB = false; fr.members.splice(fr.members.indexOf(m) + 1, 0, m2);
+      const out = [];
+      for (const l of fr.loads) {
+        if (l.mem !== m.id) { out.push(l); continue; }
+        if (l.k === 'mp' || l.k === 'mm') { const x = expr(l.x, L); if (x <= pos) out.push(Object.assign(l, { x: num(x) })); else out.push(Object.assign(l, { mem: m2.id, x: num(x - pos) })); }
+        else if (l.k === 'md') {
+          const x1 = expr(l.x1, L), x2 = expr(l.x2, L), q1 = expr(l.q1, L), q2 = l.lin ? expr(l.q2, L) : q1, q = (x) => q1 + (q2 - q1) * (x - x1) / (x2 - x1);
+          if (x2 <= pos) out.push(Object.assign(l, { x1: num(x1), x2: num(x2) }));
+          else if (x1 >= pos) out.push(Object.assign(l, { mem: m2.id, x1: num(x1 - pos), x2: num(x2 - pos) }));
+          else { out.push(Object.assign({}, l, { x1: num(x1), x2: num(pos), q1: num(q1), q2: num(q(pos)), lin: l.lin })); out.push(Object.assign({}, l, { id: A.uid(), mem: m2.id, x1: '0', x2: num(x2 - pos), q1: num(q(pos)), q2: num(q2), lin: l.lin })); }
+        } else out.push(l);
+      }
+      fr.loads = out; attach = nn.id;
+    }
+    const an = fr.nodes.find((n) => n.id === attach), ax = expr(an.x, NaN), ay = expr(an.y, NaN), r = ang * Math.PI / 180;
+    const en = { id: A.uid(), x: num(ax + len * Math.cos(r)), y: num(ay + len * Math.sin(r)), sup: '' }; fr.nodes.push(en);
+    const cm = { id: A.uid(), a: attach, b: en.id, hA: !!cn.hinge, hB: false }; fr.members.push(cm);
+    const Fv = expr(cn.F, len), qv = expr(cn.q, len);
+    if (cn.F !== '' && Number.isFinite(Fv) && Fv !== 0) { const d = { down: ['dr', '90'], up: ['ur', '90'], right: ['dr', '0'], left: ['dl', '0'] }[cn.fdir]; fr.loads.push({ id: A.uid(), k: 'nf', node: en.id, F: num(Fv), a: d[1], quad: d[0] }); }
+    if (cn.q !== '' && Number.isFinite(qv) && qv !== 0) fr.loads.push({ id: A.uid(), k: 'md', mem: cm.id, x1: '0', x2: 'L', q1: num(qv), q2: num(qv), lin: false, dir: cn.qdir });
+    forms(); compute(); A.toast('Voladizo creado', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); forms(); compute(); } });
+  }
+
   /* ── eventos ── */
   function setMode(mode) {
     const st = A.st(); st.mode = mode; if (!st.fr) st.fr = defaults(); const fm = mode === 'frame';
@@ -259,17 +301,20 @@
     A = api; const $ = A.$;
     $('#modes').onclick = (e) => { const b = e.target.closest('[data-mode]'); if (b && b.dataset.mode !== A.st().mode) setMode(b.dataset.mode); };
     document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.fid || t.type === 'checkbox' || t.tagName === 'SELECT') return; const fr = A.st().fr, id = t.dataset.fid;
-      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (it) { it[t.dataset.k] = t.value; later(); } });
+      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } if (id === 'cant') { fr.cant[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (it) { it[t.dataset.k] = t.value; later(); } });
     document.addEventListener('change', (e) => { const t = e.target; if (!t.dataset || !t.dataset.fid) return; const fr = A.st().fr, id = t.dataset.fid;
-      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (!it) return; it[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; forms(); compute(); });
+      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } if (id === 'cant') { fr.cant[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (!it) return; it[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; forms(); compute(); });
     let raf = 0; const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; compute(); }); };
     $('#frame-data').addEventListener('click', (e) => {
       const st = A.st(), fr = st.fr, b = e.target.closest('button'); if (!b) return;
-      if (b.id === 'fr-gen-go') { const snap = JSON.stringify(st); const m = gen(fr.gen); fr.nodes = m.nodes; fr.members = m.members; fr.loads = []; forms(); compute(); A.toast('Pórtico generado (se quitaron las cargas)', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); forms(); compute(); } }); return; }
+      if (b.id === 'fr-gen-go') { const snap = JSON.stringify(st); const m = gen(fr.gen); fr.gen.bays = String(m.nb); fr.gen.stories = String(m.ns); fr.nodes = m.nodes; fr.members = m.members; fr.loads = []; forms(); compute(); A.toast('Pórtico generado (se quitaron las cargas)', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); forms(); compute(); } }); return; }
       if (b.id === 'fr-add-n') { const l = fr.nodes[fr.nodes.length - 1]; fr.nodes.push({ id: A.uid(), x: l ? String(+(+l.x + 1).toPrecision(8) || 0) : '0', y: l ? l.y : '0', sup: '' }); forms(); compute(); return; }
       if (b.id === 'fr-add-m') { fr.members.push({ id: A.uid(), a: fr.nodes[0] ? fr.nodes[0].id : '', b: fr.nodes[1] ? fr.nodes[1].id : '', hA: false, hB: false }); forms(); compute(); return; }
       if (b.dataset.fadd) { fr.loads.push(newLoad(b.dataset.fadd, fr)); forms(); compute(); return; }
       if (b.dataset.fdel) { const [t, id] = b.dataset.fdel.split(':'), snap = JSON.stringify(st); if (t === 'n') { fr.nodes = fr.nodes.filter((q) => q.id !== id); fr.members = fr.members.filter((q) => q.a !== id && q.b !== id); fr.loads = fr.loads.filter((q) => q.node !== id); } else if (t === 'm') { fr.members = fr.members.filter((q) => q.id !== id); fr.loads = fr.loads.filter((q) => q.mem !== id); } else fr.loads = fr.loads.filter((q) => q.id !== id); forms(); compute(); A.toast('Eliminado', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); forms(); compute(); } }); return; }
+      if (b.dataset.cang != null) { fr.cant.ang = b.dataset.cang; forms(); return; }
+      if (b.id === 'fr-cant-go') { createCantilever(); return; }
+      if (b.matches('.seg button') && b.dataset.fid === 'cant') { fr.cant[b.dataset.k] = b.dataset.v; forms(); return; }
       if (b.matches('.seg button') && b.dataset.fid) { const it = fr.loads.find((q) => q.id === b.dataset.fid); if (!it) return; it[b.dataset.k] = b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v; forms(); compute(); }
     });
     $('#frame-diag').addEventListener('click', (e) => { const f = e.target.closest('[data-fflip]'); if (!f) return; const fr = A.st().fr; fr.flip = fr.flip || {}; fr.flip[f.dataset.fflip] = !fr.flip[f.dataset.fflip]; A.save(); diag(); });
