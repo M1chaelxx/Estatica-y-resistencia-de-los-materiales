@@ -119,7 +119,7 @@
   function geo(W, maxH, compact) {
     const ns = F.b.nodes.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y)); const xs = ns.map((n) => n.x), ys = ns.map((n) => n.y);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9), mx = compact ? 56 : 86, mt = compact ? 46 : 74, mb = compact ? 48 : 88;
-    let s = (W - 2 * mx) / Wm; if (Hm > 1e-8) s = Math.min(s, (maxH || 520) / Hm); s = Math.min(s, 1e9);
+    let s = (W - 2 * mx) / Wm; if (Hm > 1e-8) s = Math.min(s, (maxH || (window.innerWidth >= 900 ? Math.round(Math.min(Math.max(window.innerHeight - 420, 400), 800)) : 520)) / Hm); s = Math.min(s, 1e9);
     const Hpx = Math.max(Hm * s, 1) + mt + mb;
     return { W, s, mx, mt, mb, x0, y0, Hpx, Wm, Hm, P: (x, y) => [mx + (x - x0) * s + (W - 2 * mx - Wm * s) / 2, mt + (Hm * s) - (y - y0) * s] };
   }

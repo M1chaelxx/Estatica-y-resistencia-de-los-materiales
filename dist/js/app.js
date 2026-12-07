@@ -173,7 +173,7 @@
   }
   function niceTicks(min, max, n) { const span = max - min; if (!(span > 0)) return []; const e = Math.pow(10, Math.floor(Math.log10(span / n))), fr = span / n / e, st2 = (fr < 1.4 ? 1 : fr < 3 ? 2 : fr < 7 ? 5 : 10) * e, o = []; for (let k = Math.ceil(min / st2 - 1e-9); k * st2 <= max + 1e-9 * st2; k++) o.push(+(k * st2).toFixed(12)); return { t: o, dec: Math.min(4, Math.max(0, -Math.floor(Math.log10(st2) + 1e-9))) }; }
   /** Diagrama genérico. pts: polilínea [x,y]. marks: [{x, v, txt}]. */
-  function chart(key, color, name, unit, pts, marks, W, kind, H0 = 170) {
+  function chart(key, color, name, unit, pts, marks, W, kind, H0 = Math.round(Math.min(Math.max(W * 0.2, 170), 340))) {
     const L = D.b.L, pw = W - ML - MR, X = (x) => ML + x / L * pw, vs = pts.map((p) => p[1]), mx = Math.max(0, ...vs), mn = Math.min(0, ...vs), zero = Math.max(Math.abs(mx), Math.abs(mn)) < 1e-12, H = zero ? 80 : H0, top = 28, bot = 22, ph = H - top - bot;
     const lo = zero ? -1 : mn, hi = zero ? 1 : mx, rp = !zero && hi > 0 ? 24 : 8, rn = !zero && lo < 0 ? 26 : 8, inv = !!(st.flip && st.flip[key]), rt = inv ? rn : rp, rb = inv ? rp : rn, ys = (ph - rt - rb) / (hi - lo), Y = (v) => (inv ? top + rt + (v - lo) * ys : top + rt + (hi - v) * ys), y0 = Y(0);
     let o = `<circle cx="14" cy="15" r="4.5" style="fill:${color}"/><text x="24" y="19" style="font:700 12.5px system-ui;fill:var(--ink)">${esc(key)} · ${esc(name)} <tspan style="font-weight:500;fill:var(--ink2)" dx="5">[${esc(unit)}]${inv ? ' · + hacia abajo' : ''}</tspan></text>`;
