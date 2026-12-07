@@ -64,4 +64,4 @@ svg.fr{touch-action:none;cursor:crosshair}
 details.gen>summary{cursor:pointer;list-style:none}details.gen>summary h2{display:inline;margin:0}details.gen[open]>summary{margin-bottom:8px}
 @media print{#fr-cv{display:none}}
 .hint.warn{color:var(--danger);font-weight:500}
-@media(min-width:1200px){main:has(#p-data.on.fw){max-width:min(1640px,100%)}#p-data.on.fw{grid-template-columns:minmax(0,1fr) minmax(420px,34%)}main:has(#p-data.on.fw) .panel:not(#p-data){max-width:1000px;margin-left:auto;margin-right:auto}}
+@media(min-width:1200px){main:has(#p-data.on.fw),main:has(#p-diag.on),main:has(#p-stress.on){max-width:min(1640px,100%)}#p-data.on.fw{grid-template-columns:minmax(0,1fr) minmax(420px,34%)}#frame-diag:not([hidden]),#beam-diag:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:start}#fr-tbl,#sk,#tbl{grid-column:1 / -1}#p-stress.on{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:start}#p-stress>*{grid-column:1 / -1}#p-stress>#st-tbl,#p-stress>#st-mohr{grid-column:auto}}
