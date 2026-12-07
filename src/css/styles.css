@@ -63,3 +63,4 @@ svg.fr{touch-action:none;cursor:crosshair}
 .ec{background:var(--sf2);border:1.5px solid var(--brand);border-radius:12px;padding:6px 12px 8px;margin-top:8px}.ec header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}.ec .mini{margin-left:auto}
 details.gen>summary{cursor:pointer;list-style:none}details.gen>summary h2{display:inline;margin:0}details.gen[open]>summary{margin-bottom:8px}
 @media print{#fr-cv{display:none}}
+.hint.warn{color:var(--danger);font-weight:500}

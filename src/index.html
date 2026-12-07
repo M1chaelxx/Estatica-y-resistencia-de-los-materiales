@@ -50,7 +50,8 @@
       <div class="card"><h2>Dibujar pórtico</h2>
         <div class="tools" id="fr-tools"><button data-ftool="node" aria-pressed="true">● Nudo</button><button data-ftool="bar" aria-pressed="false">╱ Barra</button><button data-ftool="move" aria-pressed="false">✥ Mover</button><button data-ftool="del" aria-pressed="false">🗑 Borrar</button></div>
         <div class="cvbar" id="fr-cvbar"><label class="f">Cuadrícula<select id="fr-step"></select></label><button data-fz="out" aria-label="Alejar">−</button><button data-fz="in" aria-label="Acercar">＋</button><button data-fz="fit">Ajustar vista</button><button data-fz="undo">↶ Deshacer</button></div>
-        <div id="fr-cv"></div><p class="hint" id="fr-hint"></p><div id="fr-edit"></div></div>
+        <label class="chk"><input type="checkbox" id="fr-auto" checked> Dividir barras automáticamente al poner un nudo sobre ellas</label>
+        <div id="fr-cv"></div><p class="hint" id="fr-hint"></p><p class="hint warn" id="fr-warn" hidden></p><div id="fr-edit"></div></div>
       <details class="card gen"><summary><h2>Plantilla rápida (generar pórtico)</h2></summary><p class="hint">Crea nudos y barras de varios pisos y crujías de una vez; después se ajusta dibujando. Reemplaza el dibujo actual.</p><div id="fr-gen"></div></details>
       <div class="card"><div class="subh"><h2>Nudos y apoyos</h2><button id="fr-add-n" class="mini">+ Nudo</button></div><div id="fr-nodes"></div></div>
       <div class="card"><div class="subh"><h2>Barras</h2><button id="fr-add-m" class="mini">+ Barra</button></div><p class="hint">Las barras se orientan solas de izquierda a derecha y de abajo hacia arriba; las posiciones se miden desde ese inicio.</p><div id="fr-members"></div></div>
