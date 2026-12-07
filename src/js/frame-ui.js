@@ -23,7 +23,6 @@
     return { nodes, members, nb, ns };
   }
   const defGen = () => ({ bays: '1', stories: '1', w: '6', h: '4', base: 'fixed' });
-  const defCant = () => ({ mem: '', x: 'L/2', len: '1.5', ang: '0', hinge: false, F: '', fdir: 'down', q: '', qdir: 'down' });
   function defaults() {
     const g = defGen(), m = gen(g), beam = m.members[m.members.length - 1].id;
     return Object.assign(m, { gen: g, flip: {}, loads: [{ id: A.uid(), k: 'nf', node: m.nodes[2 * 1 + 0].id, F: '10', a: '0', quad: 'dr' }, { id: A.uid(), k: 'md', mem: beam, x1: '0', x2: 'L', q1: '10', q2: '10', lin: false, dir: 'down' }] });
@@ -91,8 +90,6 @@
     A.$('#fr-gen').innerHTML = `<div class="grid2">${ff('gen', 'bays', 'Crujías (vanos)', g.bays)}${ff('gen', 'stories', 'Pisos', g.stories)}</div>${ff('gen', 'w', 'Luz de cada crujía (una o varias)', g.w, U.L)}${ff('gen', 'h', 'Altura de cada piso (una o varias)', g.h, U.L)}<p class="hint">Escriba un valor para todas, o uno por crujía/piso separados por espacio o «;», por ejemplo <code>5 6 4,5</code>. El número de crujías o pisos se ajusta a la lista.</p>${sel('gen', 'base', g.base, [['fixed', 'Empotrado'], ['pin', 'Articulado']], 'Apoyos en la base')}<button class="btn" id="fr-gen-go">Generar pórtico</button>`;
     A.$('#fr-nodes').innerHTML = fr.nodes.map((n, i) => `<div class="frow"><b>N${i + 1}</b>${ff(n.id, 'x', 'x', n.x, U.L)}${ff(n.id, 'y', 'y', n.y, U.L)}<button data-fdel="n:${n.id}" aria-label="Eliminar nudo">×</button><div class="span2">${sel(n.id, 'sup', n.sup, Object.entries(SUP), 'Apoyo')}</div></div>`).join('') || '<p class="hint">Sin nudos.</p>';
     A.$('#fr-members').innerHTML = fr.members.map((m, i) => `<div class="frow"><b>B${i + 1}</b>${sel(m.id, 'a', m.a, [['', '—'], ...nOpts], 'Desde')}${sel(m.id, 'b', m.b, [['', '—'], ...nOpts], 'Hasta')}<button data-fdel="m:${m.id}" aria-label="Eliminar barra">×</button><div class="chks"><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula al inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula al final</label></div><span class="err" data-fe="${m.id}:a"></span><span class="err" data-fe="${m.id}:b"></span></div>`).join('') || '<p class="hint">Sin barras.</p>';
-    if (!fr.cant) fr.cant = defCant(); const cn = fr.cant; if (!fr.members.some((m) => m.id === cn.mem)) cn.mem = fr.members.length ? fr.members[0].id : '';
-    A.$('#fr-cant').innerHTML = `<p class="hint">Crea una barra empotrada en cualquier punto de otra barra (la divide en ese punto), con sus cargas si lo desea. La posición se mide desde el inicio de la barra (izquierda o abajo).</p>${sel('cant', 'mem', cn.mem, mOpts, 'Barra donde se empotra')}<div class="grid2">${ff('cant', 'x', 'Posición en la barra', cn.x, U.L)}${ff('cant', 'len', 'Longitud del voladizo', cn.len, U.L)}</div>${ff('cant', 'ang', 'Dirección (ángulo desde +x, antihorario)', cn.ang, '°')}<div class="seg"><button type="button" data-cang="180">← Izq.</button><button type="button" data-cang="0">→ Der.</button><button type="button" data-cang="90">↑ Arriba</button><button type="button" data-cang="270">↓ Abajo</button></div><label class="chk"><input type="checkbox" data-fid="cant" data-k="hinge"${cn.hinge ? ' checked' : ''}> Unión articulada (rótula) en lugar de empotrada</label><p class="hint" style="margin-top:10px"><b>Cargas opcionales:</b></p><div class="grid2">${ff('cant', 'F', 'Fuerza en el extremo', cn.F, U.F)}${ff('cant', 'q', 'Carga distribuida sobre el voladizo', cn.q, U.Q)}</div><div class="grid2"><div class="f">Dirección de la fuerza${fseg('cant', 'fdir', cn.fdir, [['down', '↓'], ['up', '↑'], ['right', '→'], ['left', '←']])}</div><div class="f">Dirección de q${fseg('cant', 'qdir', cn.qdir, [['down', '↓'], ['up', '↑'], ['pp', '⟂+'], ['pn', '⟂−']])}</div></div><button class="btn" id="fr-cant-go">Crear voladizo</button>`;
     const cnt = {};
     A.$('#fr-loads').innerHTML = fr.loads.map((l) => { cnt[l.k] = (cnt[l.k] || 0) + 1; let b = '';
       const quad = `<div class="f">Dirección${fseg(l.id, 'quad', l.quad, [['ul', '↖'], ['ur', '↗'], ['dl', '↙'], ['dr', '↘']])}</div>`;
@@ -254,42 +251,6 @@
     A.$('#st-env').innerHTML = `<h2>Esfuerzos críticos en todo el pórtico</h2><div class="tw"><table><thead><tr><th>Esfuerzo</th><th>${U.S}</th><th>Dónde</th></tr></thead><tbody><tr><td>Tracción máxima σ</td><td><b>${fx(best.sT.v)}</b></td><td>${w(best.sT)}</td></tr><tr><td>Compresión máxima σ</td><td><b>${fx(best.sC.v)}</b></td><td>${w(best.sC)}</td></tr><tr><td>Cortante τ = VQ/Ib</td><td><b>${fx(best.tV.v)}</b></td><td>${w(best.tV)}</td></tr><tr><td>von Mises máx</td><td><b>${fx(best.vm.v)}</b></td><td>${w(best.vm)}</td></tr><tr><td>Tresca máx</td><td><b>${fx(best.tresca.v)}</b></td><td>${w(best.tresca)}</td></tr></tbody></table></div><div class="kv"><span>Factor de seguridad (von Mises), σy = ${A.fmt(sy)} ${U.S}</span>${nsf(best.vm.v > 0 ? sy / best.vm.v : Infinity)}<span>Factor de seguridad (Tresca)</span>${nsf(best.tresca.v > 0 ? sy / best.tresca.v : Infinity)}</div>`;
   }
 
-  /* ── voladizo en cualquier punto de una barra ── */
-  function createCantilever() {
-    const st = A.st(), fr = st.fr, cn = fr.cant, U = A.U(), expr = A.expr; const snap = JSON.stringify(st);
-    if (!F || !F.b) return; const bm = F.b.mem.find((m) => m.id === cn.mem); if (!bm) { A.toast('Elija una barra válida (y corrija sus datos).'); return; }
-    const L = bm.L, pos = expr(cn.x, L), len = expr(cn.len, L), ang = expr(cn.ang, L);
-    if (!(pos >= 0 && pos <= L * (1 + 1e-9))) { A.toast(`La posición debe estar entre 0 y ${A.fmt(L, 3)} ${U.L}.`); return; }
-    if (!(len > 0) || !Number.isFinite(ang)) { A.toast('Indique una longitud mayor que 0 y un ángulo válido.'); return; }
-    const m = fr.members.find((q) => q.id === cn.mem), ids = fr.nodes.map((n) => n.id), sId = ids[bm.a], eId = ids[bm.b], sN = F.b.nodes[bm.a], eN = F.b.nodes[bm.b];
-    Object.assign(m, { a: sId, b: eId, hA: bm.hA, hB: bm.hB }); // orientación normalizada (inicio = izquierda/abajo)
-    let attach;
-    if (pos <= 1e-9 * L) attach = sId; else if (pos >= L * (1 - 1e-9)) attach = eId;
-    else {
-      const t = pos / L, nn = { id: A.uid(), x: num(sN.x + (eN.x - sN.x) * t), y: num(sN.y + (eN.y - sN.y) * t), sup: '' }; fr.nodes.push(nn);
-      const m2 = { id: A.uid(), a: nn.id, b: eId, hA: false, hB: bm.hB }; m.b = nn.id; m.hB = false; fr.members.splice(fr.members.indexOf(m) + 1, 0, m2);
-      const out = [];
-      for (const l of fr.loads) {
-        if (l.mem !== m.id) { out.push(l); continue; }
-        if (l.k === 'mp' || l.k === 'mm') { const x = expr(l.x, L); if (x <= pos) out.push(Object.assign(l, { x: num(x) })); else out.push(Object.assign(l, { mem: m2.id, x: num(x - pos) })); }
-        else if (l.k === 'md') {
-          const x1 = expr(l.x1, L), x2 = expr(l.x2, L), q1 = expr(l.q1, L), q2 = l.lin ? expr(l.q2, L) : q1, q = (x) => q1 + (q2 - q1) * (x - x1) / (x2 - x1);
-          if (x2 <= pos) out.push(Object.assign(l, { x1: num(x1), x2: num(x2) }));
-          else if (x1 >= pos) out.push(Object.assign(l, { mem: m2.id, x1: num(x1 - pos), x2: num(x2 - pos) }));
-          else { out.push(Object.assign({}, l, { x1: num(x1), x2: num(pos), q1: num(q1), q2: num(q(pos)), lin: l.lin })); out.push(Object.assign({}, l, { id: A.uid(), mem: m2.id, x1: '0', x2: num(x2 - pos), q1: num(q(pos)), q2: num(q2), lin: l.lin })); }
-        } else out.push(l);
-      }
-      fr.loads = out; attach = nn.id;
-    }
-    const an = fr.nodes.find((n) => n.id === attach), ax = expr(an.x, NaN), ay = expr(an.y, NaN), r = ang * Math.PI / 180;
-    const en = { id: A.uid(), x: num(ax + len * Math.cos(r)), y: num(ay + len * Math.sin(r)), sup: '' }; fr.nodes.push(en);
-    const cm = { id: A.uid(), a: attach, b: en.id, hA: !!cn.hinge, hB: false }; fr.members.push(cm);
-    const Fv = expr(cn.F, len), qv = expr(cn.q, len);
-    if (cn.F !== '' && Number.isFinite(Fv) && Fv !== 0) { const d = { down: ['dr', '90'], up: ['ur', '90'], right: ['dr', '0'], left: ['dl', '0'] }[cn.fdir]; fr.loads.push({ id: A.uid(), k: 'nf', node: en.id, F: num(Fv), a: d[1], quad: d[0] }); }
-    if (cn.q !== '' && Number.isFinite(qv) && qv !== 0) fr.loads.push({ id: A.uid(), k: 'md', mem: cm.id, x1: '0', x2: 'L', q1: num(qv), q2: num(qv), lin: false, dir: cn.qdir });
-    forms(); compute(); A.toast('Voladizo creado', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); forms(); compute(); } });
-  }
-
   /* ── eventos ── */
   function setMode(mode) {
     const st = A.st(); st.mode = mode; if (!st.fr) st.fr = defaults(); const fm = mode === 'frame';
@@ -302,9 +263,9 @@
     initCanvas();
     $('#modes').onclick = (e) => { const b = e.target.closest('[data-mode]'); if (b && b.dataset.mode !== A.st().mode) setMode(b.dataset.mode); };
     document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.fid || t.type === 'checkbox' || t.tagName === 'SELECT') return; const fr = A.st().fr, id = t.dataset.fid;
-      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } if (id === 'cant') { fr.cant[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (it) { it[t.dataset.k] = t.value; later(); } });
+      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (it) { it[t.dataset.k] = t.value; later(); } });
     document.addEventListener('change', (e) => { const t = e.target; if (!t.dataset || !t.dataset.fid) return; const fr = A.st().fr, id = t.dataset.fid;
-      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } if (id === 'cant') { fr.cant[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (!it) return; it[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; if (t.tagName === 'INPUT' && t.type !== 'checkbox') { compute(); sync(); } else { forms(); compute(); } });
+      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (!it) return; it[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; if (t.tagName === 'INPUT' && t.type !== 'checkbox') { compute(); sync(); } else { forms(); compute(); } });
     let raf = 0; const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; compute(); }); };
     $('#frame-data').addEventListener('click', (e) => {
       const st = A.st(), fr = st.fr, b = e.target.closest('button'); if (!b) return;
@@ -313,9 +274,6 @@
       if (b.id === 'fr-add-m') { fr.members.push({ id: A.uid(), a: fr.nodes[0] ? fr.nodes[0].id : '', b: fr.nodes[1] ? fr.nodes[1].id : '', hA: false, hB: false }); forms(); compute(); return; }
       if (b.dataset.fadd) { fr.loads.push(newLoad(b.dataset.fadd, fr)); forms(); compute(); return; }
       if (b.dataset.fdel) { const [t, id] = b.dataset.fdel.split(':'); removeItem(t, id); return; }
-      if (b.dataset.cang != null) { fr.cant.ang = b.dataset.cang; forms(); return; }
-      if (b.id === 'fr-cant-go') { createCantilever(); return; }
-      if (b.matches('.seg button') && b.dataset.fid === 'cant') { fr.cant[b.dataset.k] = b.dataset.v; forms(); return; }
       if (b.matches('.seg button') && b.dataset.fid) { const it = fr.loads.find((q) => q.id === b.dataset.fid); if (!it) return; it[b.dataset.k] = b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v; forms(); compute(); }
     });
     $('#frame-diag').addEventListener('click', (e) => { const f = e.target.closest('[data-fflip]'); if (!f) return; const fr = A.st().fr; fr.flip = fr.flip || {}; fr.flip[f.dataset.fflip] = !fr.flip[f.dataset.fflip]; A.save(); diag(); });
@@ -347,7 +305,7 @@
   function fit() {
     const pts = F && F.b ? F.b.nodes.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y)) : [], m = 66; let x0 = 0, x1 = 8, y0 = -0.5, y1 = 5;
     if (pts.length > 1) { const a = Math.min(...pts.map((q) => q.x)), b = Math.max(...pts.map((q) => q.x)), c = Math.min(...pts.map((q) => q.y)), d = Math.max(...pts.map((q) => q.y)); if (Math.max(b - a, d - c) > 1e-9) { x0 = a; x1 = b; y0 = c; y1 = d; } }
-    const Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9); let s = Math.min((cv.W - 2 * m) / Wm, (cv.H - 2 * m) / Hm); if (!Number.isFinite(s) || s <= 0) s = 40;
+    const Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9); let s = Math.min((cv.W - 2 * 96) / Wm, (cv.H - 2 * m) / Hm); if (!Number.isFinite(s) || s <= 0) s = 40;
     cv.s = s; cv.ox = (cv.W - Wm * s) / 2 - x0 * s; cv.oy = (cv.H + Hm * s) / 2 + y0 * s;
   }
   function canvas() {
@@ -361,16 +319,34 @@
     o += `<path d="M0,${r1(cv.oy)}H${cv.W}M${r1(cv.ox)},0V${cv.H}" style="stroke:var(--axis);stroke-width:1;stroke-dasharray:3 5;opacity:.55;fill:none"/>`;
     fr.members.forEach((m, k) => {
       const a = idx[m.a], b = idx[m.b]; if (a == null || b == null || a === b) return; const A0 = N[a], B0 = N[b]; if (![A0.x, A0.y, B0.x, B0.y].every(Number.isFinite)) return;
-      const p = px(A0.x, A0.y), q = px(B0.x, B0.y), on = cv.sel && cv.sel.t === 'm' && cv.sel.id === m.id, mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1;
-      o += `<line x1="${r1(p[0])}" y1="${r1(p[1])}" x2="${r1(q[0])}" y2="${r1(q[1])}" style="stroke:${on ? 'var(--brand)' : 'var(--edge)'};stroke-width:${on ? 6 : 5};stroke-linecap:round;opacity:.92"/>${txt(mx + dy / l * 14, my - dx / l * 14 + 4, 'B' + (k + 1), 'var(--ink2)', 'middle', 10.5)}`;
+      const p = px(A0.x, A0.y), q = px(B0.x, B0.y), on = cv.sel && cv.sel.t === 'm' && cv.sel.id === m.id, mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, sd = sideOf(p, q, centroid(N));
+      o += `<line x1="${r1(p[0])}" y1="${r1(p[1])}" x2="${r1(q[0])}" y2="${r1(q[1])}" style="stroke:${on ? 'var(--brand)' : 'var(--edge)'};stroke-width:${on ? 6 : 5};stroke-linecap:round;opacity:.92"/>${txt(mx - sd[0] * 13, my - sd[1] * 13 + 4, 'B' + (k + 1), 'var(--ink2)', 'middle', 10.5)}`;
     });
-    try { o += supports(g) + loadsSvg(g); } catch (e) { /* datos incompletos */ }
+    o += dims(N); try { o += supports(g) + loadsSvg(g); } catch (e) { /* datos incompletos */ }
     fr.nodes.forEach((n, i) => {
       const q = N[i]; if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) return; const p = px(q.x, q.y), on = cv.sel && cv.sel.t === 'n' && cv.sel.id === n.id;
       if (cv.start === n.id) o += `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="14" style="fill:none;stroke:var(--load);stroke-width:2.5;stroke-dasharray:4 3"/>`;
       o += `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="7" style="fill:var(--sf);stroke:${on ? 'var(--brand)' : 'var(--edge)'};stroke-width:${on ? 3.4 : 2.4}"/>${txt(p[0] + 12, p[1] - 10, 'N' + (i + 1), 'var(--ink)', 'start', 11)}`;
     });
     A.$('#fr-layer').innerHTML = o;
+  }
+  function sideOf(p, q, mc) {
+    const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1; let nx = dy / l, ny = -dx / l;
+    if (Math.abs(dx) >= Math.abs(dy)) { if (ny < 0) { nx = -nx; ny = -ny; } } else if (nx * ((p[0] + q[0]) / 2 - mc[0]) < -1) { nx = -nx; ny = -ny; } else if (Math.abs((p[0] + q[0]) / 2 - mc[0]) <= 1 && nx < 0) { nx = -nx; ny = -ny; }
+    return [nx, ny];
+  }
+  const centroid = (N) => { const ns = N.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y)); return ns.length ? px(ns.reduce((a, q) => a + q.x, 0) / ns.length, ns.reduce((a, q) => a + q.y, 0) / ns.length) : [0, 0]; };
+  function dims(N) {
+    const mc = centroid(N); let o = '';
+    F.b.mem.forEach((m) => {
+      const A0 = N[m.a], B0 = N[m.b], p = px(A0.x, A0.y), q = px(B0.x, B0.y), dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (l < 46) return;
+      const [nx, ny] = sideOf(p, q, mc), d = 26, a = [p[0] + nx * d, p[1] + ny * d], b = [q[0] + nx * d, q[1] + ny * d], tx = dx / l * 5, ty = dy / l * 5, col = 'var(--ink2)';
+      o += `<path d="M${r1(p[0] + nx * 9)},${r1(p[1] + ny * 9)}L${r1(a[0] + nx * 4)},${r1(a[1] + ny * 4)}M${r1(q[0] + nx * 9)},${r1(q[1] + ny * 9)}L${r1(b[0] + nx * 4)},${r1(b[1] + ny * 4)}M${r1(a[0])},${r1(a[1])}L${r1(b[0])},${r1(b[1])}M${r1(a[0] - tx + nx * 4)},${r1(a[1] - ty + ny * 4)}L${r1(a[0] + tx - nx * 4)},${r1(a[1] + ty - ny * 4)}M${r1(b[0] - tx + nx * 4)},${r1(b[1] - ty + ny * 4)}L${r1(b[0] + tx - nx * 4)},${r1(b[1] + ty - ny * 4)}" style="fill:none;stroke:${col};stroke-width:1;opacity:.8"/>`;
+      let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
+      const tn = ny * Math.cos(ang * Math.PI / 180) - nx * Math.sin(ang * Math.PI / 180) > 0 ? 1 : -1, c = [(a[0] + b[0]) / 2 + nx * 8 * (tn > 0 ? 1 : 1), (a[1] + b[1]) / 2 + ny * 8];
+      o += `<g transform="rotate(${r1(ang)} ${r1(c[0])} ${r1(c[1])})">${txt(c[0], c[1] + 4 - 0 * tn, `${A.fmt(m.L, 3)} ${A.U().L}`, col, 'middle', 11)}</g>`;
+    });
+    return o;
   }
   function segDist(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0; return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy)); }
   function hitAt(p, touch) {
