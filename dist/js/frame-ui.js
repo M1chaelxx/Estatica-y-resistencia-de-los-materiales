@@ -3,7 +3,8 @@
   'use strict';
   const FE = window.FrameEngine, S = window.BeamStress;
   let A, F = null; // A = api de app.js; F = último resultado {b, res, err}
-  const cur = { mem: 0, x: 0, user: false, pt: 'top' };
+  const cur = { mem: 0, x: 0, user: false, pt: 'top' }, curves = {};
+  let lockMem = -1;
   const KIND = { N: ['Fuerza normal', 'var(--cn)'], V: ['Fuerza cortante', 'var(--cv)'], M: ['Momento flector', 'var(--cm)'], D: ['Deformada', 'var(--cw)'] };
   const SUP = { '': 'Libre', fixed: 'Empotrado', pin: 'Articulado', rollerY: 'Rodillo (vertical)', rollerX: 'Rodillo (horizontal)' };
   const QUAD = { dr: [1, -1], dl: [-1, -1], ur: [1, 1], ul: [-1, 1] };
@@ -90,17 +91,20 @@
     A.$('#fr-gen').innerHTML = `<div class="grid2">${ff('gen', 'bays', 'Crujías (vanos)', g.bays)}${ff('gen', 'stories', 'Pisos', g.stories)}</div>${ff('gen', 'w', 'Luz de cada crujía (una o varias)', g.w, U.L)}${ff('gen', 'h', 'Altura de cada piso (una o varias)', g.h, U.L)}<p class="hint">Escriba un valor para todas, o uno por crujía/piso separados por espacio o «;», por ejemplo <code>5 6 4,5</code>. El número de crujías o pisos se ajusta a la lista.</p>${sel('gen', 'base', g.base, [['fixed', 'Empotrado'], ['pin', 'Articulado']], 'Apoyos en la base')}<button class="btn" id="fr-gen-go">Generar pórtico</button>`;
     A.$('#fr-nodes').innerHTML = fr.nodes.map((n, i) => `<div class="frow"><b>N${i + 1}</b>${ff(n.id, 'x', 'x', n.x, U.L)}${ff(n.id, 'y', 'y', n.y, U.L)}<button data-fdel="n:${n.id}" aria-label="Eliminar nudo">×</button><div class="span2">${sel(n.id, 'sup', n.sup, Object.entries(SUP), 'Apoyo')}</div></div>`).join('') || '<p class="hint">Sin nudos.</p>';
     A.$('#fr-members').innerHTML = fr.members.map((m, i) => `<div class="frow"><b>B${i + 1}</b>${sel(m.id, 'a', m.a, [['', '—'], ...nOpts], 'Desde')}${sel(m.id, 'b', m.b, [['', '—'], ...nOpts], 'Hasta')}<button data-fdel="m:${m.id}" aria-label="Eliminar barra">×</button><div class="chks"><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula al inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula al final</label></div><span class="err" data-fe="${m.id}:a"></span><span class="err" data-fe="${m.id}:b"></span></div>`).join('') || '<p class="hint">Sin barras.</p>';
-    const cnt = {};
-    A.$('#fr-loads').innerHTML = fr.loads.map((l) => { cnt[l.k] = (cnt[l.k] || 0) + 1; let b = '';
+    A.$('#fr-loads').innerHTML = fr.loads.map((l) => `<div class="load"><header><span>${loadName(l)}</span><button data-fdel="l:${l.id}" aria-label="Eliminar carga">×</button></header>${loadBody(l)}</div>`).join('');
+    A.$('#fr-noload').hidden = fr.loads.length > 0;
+    stepOpts(); editCard();
+  }
+  function loadName(l) { const fr = A.st().fr; return `${LT[l.k]} ${fr.loads.filter((q) => q.k === l.k).indexOf(l) + 1}`; }
+  function loadBody(l) {
+    const fr = A.st().fr, U = A.U(), nOpts = fr.nodes.map((n, i) => [n.id, `N${i + 1}`]), mOpts = fr.members.map((m, i) => [m.id, `B${i + 1}`]); let b = '';
       const quad = `<div class="f">Dirección${fseg(l.id, 'quad', l.quad, [['ul', '↖'], ['ur', '↗'], ['dl', '↙'], ['dr', '↘']])}</div>`;
       if (l.k === 'nf') b = sel(l.id, 'node', l.node, nOpts, 'Nudo') + `<div class="grid2">${ff(l.id, 'F', 'Magnitud F', l.F, U.F)}${ff(l.id, 'a', 'Ángulo (0–90°) con la horizontal', l.a, '°')}</div>${quad}`;
       if (l.k === 'nm') b = sel(l.id, 'node', l.node, nOpts, 'Nudo') + ff(l.id, 'M', 'Magnitud M', l.M, U.M) + fseg(l.id, 's', l.s, [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']]);
       if (l.k === 'mp') b = sel(l.id, 'mem', l.mem, mOpts, 'Barra') + `<div class="grid2">${ff(l.id, 'x', 'Distancia desde el inicio', l.x, U.L)}${ff(l.id, 'F', 'Magnitud F', l.F, U.F)}</div><div class="grid2">${ff(l.id, 'a', 'Ángulo (0–90°) con la horizontal', l.a, '°')}${quad}</div>`;
       if (l.k === 'md') b = sel(l.id, 'mem', l.mem, mOpts, 'Barra') + fseg(l.id, 'lin', l.lin, [[false, 'Uniforme'], [true, 'Variable']]) + `<div class="grid2">${ff(l.id, 'x1', 'Desde', l.x1, U.L)}${ff(l.id, 'x2', 'Hasta', l.x2, U.L)}</div><div class="grid2">${ff(l.id, 'q1', l.lin ? 'q inicial' : 'Intensidad q', l.q1, U.Q)}${l.lin ? ff(l.id, 'q2', 'q final', l.q2, U.Q) : ''}</div><div class="f">Dirección de la carga${fseg(l.id, 'dir', l.dir, [['down', '↓'], ['up', '↑'], ['right', '→'], ['left', '←'], ['pp', '⟂+'], ['pn', '⟂−']])}</div>`;
       if (l.k === 'mm') b = sel(l.id, 'mem', l.mem, mOpts, 'Barra') + `<div class="grid2">${ff(l.id, 'x', 'Distancia desde el inicio', l.x, U.L)}${ff(l.id, 'M', 'Magnitud M', l.M, U.M)}</div>` + fseg(l.id, 's', l.s, [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']]);
-      return `<div class="load"><header><span>${LT[l.k]} ${cnt[l.k]}</span><button data-fdel="l:${l.id}" aria-label="Eliminar carga">×</button></header>${b}</div>`; }).join('');
-    A.$('#fr-noload').hidden = fr.loads.length > 0;
-    stepOpts(); editCard();
+    return b;
   }
   function marks() {
     if (!F) return; const is = F.b.issues;
@@ -167,10 +171,10 @@
   function diagramSvg(W, k) {
     const g = geo(W), res = F.res, flip = flipOf(k), sign = (k === 'M' ? -1 : 1) * (flip ? -1 : 1), col = KIND[k][1]; let mx = 0;
     res.members.forEach((m) => { const d = m.diag[k]; mx = Math.max(mx, Math.abs(d.max.value), Math.abs(d.min.value)); });
-    const kk = mx > 0 ? Math.min(38, 0.18 * Math.max(g.Hm, g.Wm) * g.s) / mx : 0; let o = frameLines(g, true) + supports(g), used = [];
+    const kk = mx > 0 ? Math.min(38, 0.18 * Math.max(g.Hm, g.Wm) * g.s) / mx : 0; let o = frameLines(g, true) + supports(g), used = []; const store = []; curves[k] = store;
     F.b.mem.forEach((m, mi) => { const d = res.members[mi].diag[k], pts = d.polyline(24), a = g.P(F.b.nodes[m.a].x, F.b.nodes[m.a].y), ex = [m.c, -m.s], ny = [-m.s * -1 * -1, 0]; const ly = [-m.s, -m.c]; void ny;
       const at = (x, v) => [a[0] + ex[0] * x * g.s + ly[0] * v * kk * sign, a[1] + ex[1] * x * g.s + ly[1] * v * kk * sign], base = (x) => at(x, 0);
-      const line = pts.map((p) => at(p[0], p[1])), poly = line.map((p, i) => `${i ? 'L' : 'M'}${r1(p[0])},${r1(p[1])}`).join('');
+      const line = pts.map((p) => at(p[0], p[1])); store.push({ i: mi, pts: pts.map((p, j) => [p[0], line[j][0], line[j][1]]) }); const poly = line.map((p, i) => `${i ? 'L' : 'M'}${r1(p[0])},${r1(p[1])}`).join('');
       o += `<path d="${poly}L${r1(base(m.L)[0])},${r1(base(m.L)[1])}L${r1(base(0)[0])},${r1(base(0)[1])}Z" style="fill:${col};fill-opacity:.16"/><path d="${poly}" style="fill:none;stroke:${col};stroke-width:2;stroke-linejoin:round"/>`;
       const cand = [[0, d.at(0, 1)], [m.L, d.at(m.L, -1)]]; const am = d.absMax.at[0]; if (am && !d.isZero) cand.push([(am.a + am.b) / 2, d.absMax.value]);
       cand.forEach(([x, v]) => { if (Math.abs(v) < 0.04 * mx || !(mx > 0)) return; const p = at(x, v), off = [ly[0] * sign * Math.sign(v) * 12, ly[1] * sign * Math.sign(v) * 12 + 4]; const q = [p[0] + off[0], p[1] + off[1]]; if (used.some((u) => Math.hypot(u[0] - q[0], u[1] - q[1]) < 24)) return; used.push(q); o += `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="2.6" style="fill:${col}"/>` + txt(q[0], q[1], A.fmt(v, 2), col, 'middle', 11); }); });
@@ -178,7 +182,7 @@
     const ex = res.ext[k]; if (!ex.zero) o += mark(ex.max) + mark(ex.min);
     const head = `<text x="12" y="20" style="font:700 12.5px system-ui;fill:var(--ink)">${k} · ${KIND[k][0]} <tspan style="font-weight:500;fill:var(--ink2)">[${k === 'M' ? A.U().M : A.U().F}]${flip ? ' · invertido' : ''}</tspan></text>`;
     const note = ex.zero ? txt(g.W / 2, 40, `${k} = 0 en todo el pórtico`, 'var(--ink2)') : txt(g.W / 2, g.Hpx - 8, `Máx ${A.fmt(ex.max.v, 2)} (B${ex.max.mem + 1}) · Mín ${A.fmt(ex.min.v, 2)} (B${ex.min.mem + 1})`, col, 'middle', 11.5);
-    return wrap(g, head + o + nodesSvg(g) + memLabels(g) + note + cursorG(), `role="img" aria-label="${KIND[k][0]}"`);
+    return wrap(g, head + o + nodesSvg(g) + memLabels(g) + note + cursorG(), `role="img" data-k="${k}" aria-label="${KIND[k][0]}"`);
   }
   function deformedSvg(W) {
     const g = geo(W), res = F.res; let mxd = 0; const samples = res.members.map((m) => { const arr = []; for (let i = 0; i <= 24; i++) { const x = m.L * i / 24, d = m.defl(x), wx = d.u * m.ex[0] + d.w * m.ey[0], wy = d.u * m.ex[1] + d.w * m.ey[1]; arr.push([x, wx, wy]); mxd = Math.max(mxd, Math.hypot(wx, wy)); } return arr; });
@@ -198,9 +202,14 @@
     const v = values(cur.mem, x), U = A.U(), c = (k, col, t) => `<div style="--c:${col}"><small>${k}</small>${t}</div>`, dd = v.disp * U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000);
     A.$('#readout').innerHTML = `<div><small>Barra</small>B${m.k + 1}</div><div><small>x</small>${A.fmt(x, 3)} ${U.L}</div>${c('N', 'var(--cn)', A.fmt(v.N))}${c('V', 'var(--cv)', A.fmt(v.V))}${c('M', 'var(--cm)', A.fmt(v.M))}${c('δ ' + U.d, 'var(--cw)', A.fmt(dd, 3))}`;
   }
-  function pick(s, e) {
-    const [sc, mx, mt, x0, y0, Hm, W, Wm] = s.dataset.geo.split(',').map(Number), r = s.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k, ox = (W - 2 * mx - Wm * sc) / 2; let best = null;
-    F.b.mem.forEach((m, i) => { const A0 = F.b.nodes[m.a], ax = mx + ox + (A0.x - x0) * sc, ay = mt + Hm * sc - (A0.y - y0) * sc, dx = m.c * sc, dy = -m.s * sc, L = m.L; let t = ((px - ax) * dx + (py - ay) * dy) / (sc * sc * L * L); t = Math.min(Math.max(t, 0), 1); const qx = ax + dx * L * t, qy = ay + dy * L * t, d = Math.hypot(px - qx, py - qy); if (!best || d < best.d) best = { d, i, x: t * L }; });
+  function pick(s, e, mode) {
+    const [sc, mx, mt, x0, y0, Hm, W, Wm] = s.dataset.geo.split(',').map(Number), r = s.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k, ox = (W - 2 * mx - Wm * sc) / 2, per = {};
+    const cand = (i, d, x) => { if (lockMem >= 0 && i !== lockMem) return; if (!per[i] || d < per[i].d) per[i] = { d, i, x }; };
+    const seg = (i, ax, ay, bx, by, xa, xb) => { const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy; let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0; t = Math.min(Math.max(t, 0), 1); cand(i, Math.hypot(px - (ax + dx * t), py - (ay + dy * t)), xa + (xb - xa) * t); };
+    F.b.mem.forEach((m, i) => { const A0 = F.b.nodes[m.a], ax = mx + ox + (A0.x - x0) * sc, ay = mt + Hm * sc - (A0.y - y0) * sc; seg(i, ax, ay, ax + m.c * sc * m.L, ay - m.s * sc * m.L, 0, m.L); });
+    ((curves[s.dataset.k] || [])).forEach((c) => { for (let j = 0; j < c.pts.length - 1; j++) seg(c.i, c.pts[j][1], c.pts[j][2], c.pts[j + 1][1], c.pts[j + 1][2], c.pts[j][0], c.pts[j + 1][0]); });
+    let best = null; Object.values(per).forEach((q) => { if (!best || q.d < best.d) best = q; });
+    if (best && mode === 'free' && best.i !== cur.mem && per[cur.mem] && per[cur.mem].d <= best.d + 6) best = per[cur.mem];
     if (best) { cur.mem = best.i; cur.x = best.x; cur.user = true; applyCursor(); }
   }
 
@@ -278,22 +287,23 @@
     });
     $('#frame-diag').addEventListener('click', (e) => { const f = e.target.closest('[data-fflip]'); if (!f) return; const fr = A.st().fr; fr.flip = fr.flip || {}; fr.flip[f.dataset.fflip] = !fr.flip[f.dataset.fflip]; A.save(); diag(); });
     let drag = null; const fd = $('#frame-diag');
-    fd.addEventListener('pointerdown', (e) => { const s = e.target.closest('svg[data-fr]'); if (!s || !F || !F.res) return; drag = s; try { s.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } pick(s, e); });
-    fd.addEventListener('pointermove', (e) => { if (!F || !F.res) return; if (drag) pick(drag, e); else if (e.pointerType === 'mouse') { const s = e.target.closest('svg[data-fr]'); if (s) pick(s, e); } });
-    fd.addEventListener('pointerup', () => { drag = null; }); fd.addEventListener('pointercancel', () => { drag = null; });
+    fd.addEventListener('pointerdown', (e) => { const s = e.target.closest('svg[data-fr]'); if (!s || !F || !F.res) return; drag = s; lockMem = -1; try { s.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } pick(s, e, 'down'); lockMem = cur.mem; });
+    fd.addEventListener('pointermove', (e) => { if (!F || !F.res) return; if (drag) pick(drag, e, 'drag'); else if (e.pointerType === 'mouse') { const s = e.target.closest('svg[data-fr]'); if (s) pick(s, e, 'free'); } });
+    fd.addEventListener('pointerup', () => { drag = null; lockMem = -1; }); fd.addEventListener('pointercancel', () => { drag = null; lockMem = -1; });
     $('#p-stress').addEventListener('click', (e) => { if (A.st().mode !== 'frame') return; const b = e.target.closest('[data-fpt]'); if (b) { cur.pt = b.dataset.fpt; stress(); } });
     document.addEventListener('input', (e) => { const t = e.target; if (A.st().mode !== 'frame' || !F || !F.res) return; if (t.id === 'fs-r') { cur.x = +t.value; cur.user = true; applyCursor(); stress(); } else if (t.id === 'fs-x') { const m = F.b.mem[cur.mem], v = A.expr(t.value, m.L); if (Number.isFinite(v)) { cur.x = Math.min(Math.max(v, 0), m.L); cur.user = true; applyCursor(); } } });
     document.addEventListener('change', (e) => { if (e.target.id === 'fs-m' && A.st().mode === 'frame') { cur.mem = +e.target.value; cur.x = 0; cur.user = true; applyCursor(); stress(); } });
   }
   /* ── lienzo de dibujo: nudos y barras ── */
-  const cv = { s: 40, ox: 40, oy: 300, W: 0, H: 0, step: '', tool: 'node', auto: true, start: null, sel: null, refs: {}, ids: [], hist: [], init: false };
+  const cv = { s: 40, ox: 40, oy: 300, W: 0, H: 0, step: '', tool: 'node', auto: true, ltype: 'p', ldir: 'down', lmag: '10', start: null, sel: null, refs: {}, ids: [], hist: [], init: false };
   const STEPS = { m: ['0.1', '0.25', '0.5', '1', '2', '5'], cm: ['5', '10', '25', '50', '100', '200'], mm: ['50', '100', '250', '500', '1000'], ft: ['0.5', '1', '2', '5', '10'], in: ['2', '6', '12', '24', '48'] };
   const STEP0 = { m: '0.5', cm: '50', mm: '500', ft: '1', in: '12' };
   const HINT = {
     node: 'Toque el lienzo para colocar un nudo (se ajusta a la cuadrícula). Si toca sobre una barra, la divide en ese punto. Para editar un nudo o una barra, use «Mover» y tóquelo.',
     bar: 'Toque un nudo, un punto libre o un punto de otra barra (la divide) y luego otro punto para crear la barra entre ambos.',
     move: 'Arrastre un nudo para moverlo. Arrastre el fondo para desplazar la vista; pellizque o use la rueda para acercar.',
-    del: 'Toque un nudo o una barra para eliminarlo (se puede deshacer).',
+    del: 'Toque un nudo, una barra o una carga para eliminarla (se puede deshacer).',
+    load: 'Elija el tipo, la dirección y la magnitud; luego toque un nudo o cualquier punto de una barra para colocar la carga. Después ajuste sus valores en la tarjeta.',
   };
   const num = (v) => String(+(+v).toPrecision(10));
   const px = (x, y) => [cv.ox + x * cv.s, cv.oy - y * cv.s];
@@ -353,7 +363,9 @@
   function hitAt(p, touch) {
     const fr = A.st().fr, N = F.b.nodes, idx = F.b.nIdx, rn = touch ? 20 : 13; let best = null, bd = 1e9;
     fr.nodes.forEach((n, i) => { const q = N[i]; if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) return; const c = px(q.x, q.y), d = Math.hypot(c[0] - p[0], c[1] - p[1]); if (d < rn && d < bd) { bd = d; best = { t: 'n', id: n.id }; } });
-    if (best) return best; const rb = touch ? 14 : 9;
+    if (best) return best;
+    if (cv.tool !== 'load' && cv.tool !== 'bar') { const rl = touch ? 18 : 12; loadAnchors().forEach((q) => { const d = Math.hypot(q.pt[0] - p[0], q.pt[1] - p[1]); if (d < rl && d < bd) { bd = d; best = { t: 'l', id: q.id }; } }); if (best) return best; }
+    const rb = touch ? 14 : 9;
     fr.members.forEach((m) => { const a = idx[m.a], b = idx[m.b]; if (a == null || b == null || a === b) return; const A0 = N[a], B0 = N[b]; if (![A0.x, A0.y, B0.x, B0.y].every(Number.isFinite)) return; const d = segDist(p, px(A0.x, A0.y), px(B0.x, B0.y)); if (d < rb && d < bd) { bd = d; best = { t: 'm', id: m.id }; } });
     return best;
   }
@@ -415,6 +427,42 @@
     const d = diagnose(); if (!d.float.length) return ''; const fr = A.st().fr, nn = (id) => 'N' + (fr.nodes.findIndex((q) => q.id === id) + 1), bb = (id) => 'B' + (fr.members.findIndex((q) => q.id === id) + 1);
     return d.float.map((c) => `Pieza sin apoyos: barras ${c.mems.map(bb).join(', ')} (nudos ${[...c.nodes].map(nn).join(', ')}). Está desconectada del resto: únala con una barra o agregue apoyos.`).join(' ');
   }
+  const DIR = { down: ['90', 'dr'], up: ['90', 'ur'], right: ['0', 'dr'], left: ['0', 'dl'] };
+  function orient(m) {
+    const a = nodeById(m.a), b = nodeById(m.b); if (!a || !b) return null; let [ax, ay] = coord(a), [bx, by] = coord(b); const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy); if (!(L > 1e-9)) return null;
+    if (dx < -1e-9 * L || (Math.abs(dx) <= 1e-9 * L && dy < 0)) { [ax, ay, bx, by] = [bx, by, ax, ay]; } return { ax, ay, ux: (bx - ax) / L, uy: (by - ay) / L, L };
+  }
+  function barPos(o, p) { const t0 = (toX(p) - o.ax) * o.ux + (toY(p) - o.ay) * o.uy, st = stepNow(); let d = st ? Math.round(t0 / st) * st : t0; if (d < 1e-9 || d > o.L - 1e-9) d = t0; return Math.min(Math.max(d, 0), o.L); }
+  function placeLoad(p, hit) {
+    if (!hit) return false; const fr = A.st().fr, t = cv.ltype, mag = String(cv.lmag || '10'), id = A.uid(), d = DIR[cv.ldir] || DIR.down, sn = cv.ldir === 'ccw' ? 'ccw' : 'cw'; let l = null;
+    if (hit.t === 'n') {
+      if (t === 'p') l = { id, k: 'nf', node: hit.id, F: mag, a: d[0], quad: d[1] }; else if (t === 'm') l = { id, k: 'nm', node: hit.id, M: mag, s: sn };
+      else { A.toast('La carga distribuida se coloca sobre una barra.'); return false; }
+    } else if (hit.t === 'm') {
+      const m = fr.members.find((q) => q.id === hit.id), o = m && orient(m); if (!o) return false;
+      if (t === 'd') l = { id, k: 'md', mem: m.id, x1: '0', x2: 'L', q1: mag, q2: mag, lin: false, dir: cv.ldir };
+      else { const x = num(barPos(o, p)); l = t === 'p' ? { id, k: 'mp', mem: m.id, x, F: mag, a: d[0], quad: d[1] } : { id, k: 'mm', mem: m.id, x, M: mag, s: sn }; }
+    } else return false;
+    rec(); fr.loads.push(l); cv.sel = { t: 'l', id }; return true;
+  }
+  function loadAnchors() {
+    const fr = A.st().fr, out = [], N = F && F.b ? F.b.nodes : [], idx = F && F.b ? F.b.nIdx : {};
+    fr.loads.forEach((l) => {
+      if (l.k === 'nf' || l.k === 'mp') {
+        let p0; if (l.k === 'nf') { const i = idx[l.node]; if (i == null || !Number.isFinite(N[i].x)) return; p0 = px(N[i].x, N[i].y); } else { const m = fr.members.find((q) => q.id === l.mem), o = m && orient(m), x = A.expr(l.x, o ? o.L : NaN); if (!o || !Number.isFinite(x)) return; p0 = px(o.ax + o.ux * x, o.ay + o.uy * x); }
+        const q = QUAD[l.quad] || [1, -1], a = A.expr(l.a, NaN) * Math.PI / 180, F0 = A.expr(l.F, NaN); if (!Number.isFinite(a + F0)) return; const ux = q[0] * Math.cos(a), uy = -q[1] * Math.sin(a), sg = F0 < 0 ? -1 : 1;
+        out.push({ id: l.id, pt: [p0[0] - ux * 40 * sg, p0[1] - uy * 40 * sg] });
+      } else if (l.k === 'mm') { const m = fr.members.find((q) => q.id === l.mem), o = m && orient(m), x = A.expr(l.x, o ? o.L : NaN); if (o && Number.isFinite(x)) out.push({ id: l.id, pt: px(o.ax + o.ux * x, o.ay + o.uy * x) }); }
+    });
+    return out;
+  }
+  function ltools() {
+    const el = A.$('#fr-ltools'); if (!el) return; el.hidden = cv.tool !== 'load'; if (el.hidden) return; const U = A.U(), t = cv.ltype;
+    const dirs = t === 'm' ? [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']] : t === 'd' ? [['down', '↓'], ['up', '↑'], ['right', '→'], ['left', '←'], ['pp', '⟂+'], ['pn', '⟂−']] : [['down', '↓'], ['up', '↑'], ['right', '→'], ['left', '←']];
+    if (!dirs.some((q) => q[0] === cv.ldir)) cv.ldir = t === 'm' ? 'cw' : 'down';
+    const sg = (att, list, cur0) => `<div class="seg">${list.map(([v, tx]) => `<button type="button" role="radio" ${att}="${v}" aria-checked="${cur0 === v}">${tx}</button>`).join('')}</div>`;
+    el.innerHTML = `${sg('data-ltype', [['p', 'Puntual'], ['d', 'Distribuida'], ['m', 'Momento']], t)}${sg('data-ldir', dirs, cv.ldir)}<label class="f">Magnitud<span class="u">${t === 'p' ? U.F : t === 'd' ? U.Q : U.M}</span><input id="fr-lmag" inputmode="decimal" autocomplete="off" value="${A.esc(cv.lmag)}"></label>`;
+  }
   function commit() { forms(); compute(); }
   function removeItem(t, id) {
     const st = A.st(), fr = st.fr, snap = JSON.stringify(st);
@@ -426,6 +474,7 @@
   function tapAt(p, hit) {
     const fr = A.st().fr, tool = cv.tool;
     if (tool === 'del') { if (hit) removeItem(hit.t, hit.id); return; }
+    if (tool === 'load') { if (placeLoad(p, hit)) commit(); return; }
     if (tool === 'bar') {
       let id;
       if (hit && hit.t === 'm') { if (!cv.auto) { cv.sel = hit; commit(); return; } id = pointOnBar(p, hit.id); if (!id) return; } else id = hit ? hit.id : addNodeAt(p);
@@ -445,7 +494,7 @@
     const a = px(F.b.nodes[i].x, F.b.nodes[i].y), q = px(+snapV(toX(p)), +snapV(toY(p))); rb.setAttribute('x1', a[0]); rb.setAttribute('y1', a[1]); rb.setAttribute('x2', q[0]); rb.setAttribute('y2', q[1]); rb.setAttribute('visibility', 'visible');
   }
   function setTool(t) {
-    cv.tool = t; cv.start = null; A.$$('#fr-tools [data-ftool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ftool === t))); A.$('#fr-hint').textContent = HINT[t]; rubber(null); canvas();
+    cv.tool = t; cv.start = null; A.$$('#fr-tools [data-ftool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ftool === t))); A.$('#fr-hint').textContent = HINT[t]; ltools(); rubber(null); canvas();
   }
   function zoomAt(c, f) { const s = Math.min(Math.max(cv.s * f, 2), 600), k = s / cv.s; cv.ox = c[0] - (c[0] - cv.ox) * k; cv.oy = c[1] - (c[1] - cv.oy) * k; cv.s = s; canvas(); }
   function initCanvas() {
@@ -485,6 +534,9 @@
       else if (b.dataset.fz === 'undo') { if (!cv.hist.length) { A.toast('Nada que deshacer.'); return; } A.st().fr = JSON.parse(cv.hist.pop()); cv.sel = null; cv.start = null; commit(); }
     });
     $('#fr-step').addEventListener('change', (e) => { cv.step = e.target.value; canvas(); });
+    $('#fr-ltools').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ltype) { cv.ltype = b.dataset.ltype; ltools(); } else if (b.dataset.ldir) { cv.ldir = b.dataset.ldir; ltools(); } });
+    $('#fr-ltools').addEventListener('input', (e) => { if (e.target.id === 'fr-lmag') cv.lmag = e.target.value; });
+    $('#fr-edit').addEventListener('click', (e) => { const b = e.target.closest('[data-fsel]'); if (!b) return; cv.sel = { t: 'l', id: b.dataset.fsel }; editCard(); canvas(); });
     $('#fr-auto').addEventListener('change', (e) => { cv.auto = e.target.checked; });
     document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.rel) return; const d = A.expr(t.value, NaN); t.classList.toggle('bad', !Number.isFinite(d)); relSet(t.dataset.rel, t.value); later2(); });
     document.addEventListener('change', (e) => { const t = e.target; if (t.dataset && t.dataset.refsel != null && cv.sel) { cv.refs[cv.sel.id] = t.value; editCard(); } else if (t.dataset && t.dataset.rel) { const c = relCtx(); if (c && autoSplit(c.tgt.id)) commit(); else { compute(); sync(); } } });
@@ -514,14 +566,16 @@
     const el = A.$('#fr-edit'); if (!el) return; const fr = A.st().fr, U = A.U(), s = cv.sel, ri = (id) => 'N' + (fr.nodes.findIndex((q) => q.id === id) + 1);
     const rel = (k, lab) => `<label class="f">${lab}<span class="u">${U.L}</span><input data-rel="${k}" inputmode="decimal" autocomplete="off" spellcheck="false" value="${A.esc(relVal(k) == null ? '' : relVal(k))}"></label>`;
     if (!s) { el.innerHTML = ''; return; }
+    const lst = (test) => { const ls = fr.loads.filter(test); return ls.length ? `<p class="hint" style="margin-bottom:2px">Cargas aquí:</p><div class="chips">${ls.map((l) => `<button type="button" class="mini" data-fsel="${l.id}">${loadName(l)}</button>`).join('')}</div>` : ''; };
+    if (s.t === 'l') { const l = fr.loads.find((q) => q.id === s.id); if (!l) { cv.sel = null; el.innerHTML = ''; return; } el.innerHTML = `<div class="ec"><header><b>${loadName(l)}</b><button class="mini" data-fdel="l:${l.id}">🗑 Eliminar</button></header>${loadBody(l)}</div>`; return; }
     if (s.t === 'n') {
       const n = fr.nodes.find((q) => q.id === s.id); if (!n) { cv.sel = null; el.innerHTML = ''; return; }
       const r = refFor(n), nb = [...new Set(fr.members.filter((m) => m.a === n.id || m.b === n.id).map((m) => (m.a === n.id ? m.b : m.a)))];
       if (r && !nb.includes(r) && fr.nodes.some((q) => q.id === r)) nb.push(r);
-      el.innerHTML = `<div class="ec"><header><b>Nudo ${ri(n.id)}</b><button class="mini" data-fdel="n:${n.id}">🗑 Eliminar</button></header><label class="f">Medir respecto a<select data-refsel><option value=""${r ? '' : ' selected'}>Origen (0, 0)</option>${nb.map((id) => `<option value="${id}"${id === r ? ' selected' : ''}>Nudo ${ri(id)}</option>`).join('')}</select></label><div class="grid2">${rel('n:x', r ? `Distancia horizontal desde ${ri(r)}` : 'x')}${rel('n:y', r ? `Altura desde ${ri(r)}` : 'y (altura)')}</div><p class="hint">Al cambiar un valor se mueve este nudo y las barras unidas a él. También puede arrastrarlo con «Mover».</p></div>`;
+      el.innerHTML = `<div class="ec"><header><b>Nudo ${ri(n.id)}</b><button class="mini" data-fdel="n:${n.id}">🗑 Eliminar</button></header><label class="f">Medir respecto a<select data-refsel><option value=""${r ? '' : ' selected'}>Origen (0, 0)</option>${nb.map((id) => `<option value="${id}"${id === r ? ' selected' : ''}>Nudo ${ri(id)}</option>`).join('')}</select></label><div class="grid2">${rel('n:x', r ? `Distancia horizontal desde ${ri(r)}` : 'x')}${rel('n:y', r ? `Altura desde ${ri(r)}` : 'y (altura)')}</div><p class="hint">Al cambiar un valor se mueve este nudo y las barras unidas a él. También puede arrastrarlo con «Mover».</p>${lst((q) => q.node === n.id)}</div>`;
     } else {
       const m = fr.members.find((q) => q.id === s.id); if (!m) { cv.sel = null; el.innerHTML = ''; return; }
-      el.innerHTML = `<div class="ec"><header><b>Barra B${fr.members.indexOf(m) + 1}</b><span class="hint" style="margin:0 auto 0 10px">${ri(m.a)} → ${ri(m.b)} · longitud <b data-len>—</b> ${U.L}</span><button class="mini" data-fdel="m:${m.id}">🗑 Eliminar</button></header><div class="grid2">${rel('m:dx', `Δx de ${ri(m.a)} a ${ri(m.b)}`)}${rel('m:dy', `Δy (altura) de ${ri(m.a)} a ${ri(m.b)}`)}</div><div class="chks"><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula al inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula al final</label></div><p class="hint">Cambiar Δx o Δy mueve el nudo final (${ri(m.b)}) y las barras unidas a él.</p></div>`;
+      el.innerHTML = `<div class="ec"><header><b>Barra B${fr.members.indexOf(m) + 1}</b><span class="hint" style="margin:0 auto 0 10px">${ri(m.a)} → ${ri(m.b)} · longitud <b data-len>—</b> ${U.L}</span><button class="mini" data-fdel="m:${m.id}">🗑 Eliminar</button></header><div class="grid2">${rel('m:dx', `Δx de ${ri(m.a)} a ${ri(m.b)}`)}${rel('m:dy', `Δy (altura) de ${ri(m.a)} a ${ri(m.b)}`)}</div><div class="chks"><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula al inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula al final</label></div><p class="hint">Cambiar Δx o Δy mueve el nudo final (${ri(m.b)}) y las barras unidas a él.</p>${lst((q) => q.mem === m.id)}</div>`;
     }
     sync();
   }
