@@ -206,7 +206,7 @@
 
   /* ── vistas ── */
   function views() { if (!F) return; preview(); diag(); stress(); canvas(); }
-  function preview() { const el = A.$('#prev'), W = el.clientWidth; if (!W) return; if (!F.b.ok) { el.innerHTML = '<p class="hint">Agregue nudos y barras.</p>'; return; } try { el.innerHTML = sketch(Math.max(W, 240), window.innerWidth >= 900 ? 360 : 120, true); } catch (e) { el.innerHTML = ''; } }
+  function preview() { const el = A.$('#prev'), W = el.clientWidth; if (!W) return; if (!F.b.ok) { el.innerHTML = '<p class="hint">Agregue nudos y barras.</p>'; return; } try { el.innerHTML = sketch(Math.max(W, 240), window.innerWidth >= 900 ? Math.round(Math.min(Math.max(window.innerHeight * 0.5, 300), 520)) : 120, true); } catch (e) { el.innerHTML = ''; } }
   function diag() {
     const host = A.$('#fr-sk'), W = host.clientWidth; if (!W) return; let m = '';
     if (F.err) m += `<div class="banner e"><b>No se puede calcular.</b> ${A.esc(F.err.message)} ${A.esc(diagText())}</div>`;
@@ -253,7 +253,7 @@
 
   /* ── eventos ── */
   function setMode(mode) {
-    const st = A.st(); st.mode = mode; if (!st.fr) st.fr = defaults(); const fm = mode === 'frame';
+    const st = A.st(); st.mode = mode; if (!st.fr) st.fr = defaults(); const fm = mode === 'frame'; A.$('#p-data').classList.toggle('fw', fm);
     A.$$('[data-mode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
     ['#beam-data'].forEach((s) => { A.$(s).hidden = fm; }); A.$('#frame-data').hidden = !fm; A.$('#beam-diag').hidden = fm; A.$('#frame-diag').hidden = !fm;
     A.$('#b-reset').title = 'Limpiar todo'; A.save(); if (fm) { forms(); compute(); } else { A.renderForms(); A.compute(); }
@@ -310,7 +310,7 @@
   }
   function canvas() {
     const box = A.$('#fr-cv'); if (!box || !F || A.st().mode !== 'frame') return; const W = Math.floor(box.clientWidth); if (W < 50) return;
-    const H = window.innerWidth >= 900 ? 440 : 320, svg = A.$('#fr-svg');
+    const H = window.innerWidth >= 900 ? Math.round(Math.min(Math.max(window.innerHeight - 400, 380), 800)) : 320, svg = A.$('#fr-svg');
     if (W !== cv.W || H !== cv.H) { cv.W = W; cv.H = H; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); cv.init = false; }
     const fr = A.st().fr, ids = fr.nodes.map((n) => n.id), had = ids.some((id) => cv.ids.includes(id));
     if (!cv.init || (ids.length && !had) || (!ids.length && cv.ids.length)) { fit(); cv.init = true; } cv.ids = ids;
@@ -488,7 +488,7 @@
     $('#fr-auto').addEventListener('change', (e) => { cv.auto = e.target.checked; });
     document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.rel) return; const d = A.expr(t.value, NaN); t.classList.toggle('bad', !Number.isFinite(d)); relSet(t.dataset.rel, t.value); later2(); });
     document.addEventListener('change', (e) => { const t = e.target; if (t.dataset && t.dataset.refsel != null && cv.sel) { cv.refs[cv.sel.id] = t.value; editCard(); } else if (t.dataset && t.dataset.rel) { const c = relCtx(); if (c && autoSplit(c.tgt.id)) commit(); else { compute(); sync(); } } });
-    window.addEventListener('resize', () => { if (F) canvas(); });
+    window.addEventListener('resize', () => { if (F && A.st().mode === 'frame') { canvas(); preview(); } });
     setTool('node');
   }
   let raf2 = 0; const later2 = () => { if (!raf2) raf2 = requestAnimationFrame(() => { raf2 = 0; compute(); sync(); }); };
