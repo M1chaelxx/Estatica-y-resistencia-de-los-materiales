@@ -114,7 +114,7 @@
   /* ── geometría y dibujo ── */
   function geo(W, maxH, compact) {
     const ns = F.b.nodes.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y)); const xs = ns.map((n) => n.x), ys = ns.map((n) => n.y);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9), mx = compact ? 34 : 86, mt = compact ? 40 : 74, mb = compact ? 34 : 88;
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9), mx = compact ? 56 : 86, mt = compact ? 46 : 74, mb = compact ? 48 : 88;
     let s = (W - 2 * mx) / Wm; if (Hm > 1e-8) s = Math.min(s, (maxH || 520) / Hm); s = Math.min(s, 1e9);
     const Hpx = Math.max(Hm * s, 1) + mt + mb;
     return { W, s, mx, mt, mb, x0, y0, Hpx, Wm, Hm, P: (x, y) => [mx + (x - x0) * s + (W - 2 * mx - Wm * s) / 2, mt + (Hm * s) - (y - y0) * s] };
@@ -138,7 +138,7 @@
   }
   function loadsSvg(g) {
     const col = 'var(--load)', Pn = F.b.nodes, out = [], f = (v) => A.fmt(v, 2), U = A.U(); const labs = [];
-    const lab = (x, y, t) => { let yy = y; for (let k = 0; k < 8 && labs.some((l) => Math.abs(l[0] - x) < 60 && Math.abs(l[1] - yy) < 12); k++) yy -= 12; labs.push([x, yy]); out.push(txt(x, yy, t, col)); };
+    const lab = (x, y, t) => { const hw = t.length * 3.3 + 3; if (g.W) x = Math.max(hw, Math.min(g.W - hw, x)); let yy = y; for (let k = 0; k < 8 && labs.some((l) => Math.abs(l[0] - x) < 60 && Math.abs(l[1] - yy) < 12); k++) yy -= 12; labs.push([x, yy]); out.push(txt(x, yy, t, col)); };
     const memPt = (mi, a) => { const m = F.b.mem[mi], A0 = Pn[m.a]; return g.P(A0.x + m.c * a, A0.y + m.s * a); };
     for (const l of F.b.draw) {
       if (l.k === 'nf' || l.k === 'mp') {
@@ -155,14 +155,14 @@
     return out.join('');
   }
   function nodesSvg(g) { return F.b.nodes.map((n, i) => { if (!Number.isFinite(n.x)) return ''; const p = g.P(n.x, n.y); return `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="3.5" style="fill:var(--sf);stroke:var(--edge);stroke-width:1.6"/><text x="${r1(p[0] + 7)}" y="${r1(p[1] - 7)}" style="font:600 10px system-ui;fill:var(--ink2)">${i + 1}</text>`; }).join(''); }
-  function memLabels(g) { return F.b.mem.map((m) => { const a = g.P(F.b.nodes[m.a].x, F.b.nodes[m.a].y), b = g.P(F.b.nodes[m.b].x, F.b.nodes[m.b].y), nx = (b[1] - a[1]), ny = -(b[0] - a[0]), l = Math.hypot(nx, ny) || 1; return `<text x="${r1((a[0] + b[0]) / 2 + nx / l * -12)}" y="${r1((a[1] + b[1]) / 2 + ny / l * -12 + 3)}" text-anchor="middle" style="font:700 10px system-ui;fill:var(--ink2);opacity:.8">B${m.k + 1}</text>`; }).join(''); }
+  function memLabels(g, compact) { const mc = compact ? centroid(F.b.nodes, g.P) : null; return F.b.mem.map((m) => { const a = g.P(F.b.nodes[m.a].x, F.b.nodes[m.a].y), b = g.P(F.b.nodes[m.b].x, F.b.nodes[m.b].y); if (compact) { const sd = sideOf(a, b, mc); return `<text x="${r1((a[0] + b[0]) / 2 - sd[0] * 11)}" y="${r1((a[1] + b[1]) / 2 - sd[1] * 11 + 3)}" text-anchor="middle" style="font:700 10px system-ui;fill:var(--ink2);opacity:.8">B${m.k + 1}</text>`; } const nx = (b[1] - a[1]), ny = -(b[0] - a[0]), l = Math.hypot(nx, ny) || 1; return `<text x="${r1((a[0] + b[0]) / 2 + nx / l * -12)}" y="${r1((a[1] + b[1]) / 2 + ny / l * -12 + 3)}" text-anchor="middle" style="font:700 10px system-ui;fill:var(--ink2);opacity:.8">B${m.k + 1}</text>`; }).join(''); }
   function reactions(g) {
     if (!F.res) return ''; const U = A.U(), f = (v) => A.fmt(v, 2); let o = '';
     F.res.reactions.forEach((r) => { const p = g.P(F.b.nodes[r.n].x, F.b.nodes[r.n].y), ln = []; if (r.rx != null && Math.abs(r.rx) > 1e-9) ln.push(`Rx=${f(Math.abs(r.rx))} ${U.F} ${r.rx >= 0 ? '→' : '←'}`); if (r.ry != null) ln.push(`Ry=${f(Math.abs(r.ry))} ${U.F} ${r.ry >= 0 ? '↑' : '↓'}`); if (r.mz != null && Math.abs(r.mz) > 1e-9) ln.push(`M=${f(Math.abs(r.mz))} ${U.M} ${r.mz >= 0 ? '↺' : '↻'}`);
       ln.forEach((t, i) => { o += txt(Math.min(Math.max(p[0], 60), g.W - 60), p[1] + 40 + i * 13, t, 'var(--react)', 'middle', 11); }); });
     return o;
   }
-  function sketch(W, maxH, compact) { const g = geo(W, maxH, compact); return wrap(g, frameLines(g) + supports(g) + loadsSvg(g) + nodesSvg(g) + memLabels(g) + (compact ? '' : reactions(g)) + cursorG(), 'role="img" aria-label="Esquema del pórtico con cargas y reacciones"'); }
+  function sketch(W, maxH, compact) { const g = geo(W, maxH, compact); return wrap(g, frameLines(g) + supports(g) + loadsSvg(g) + nodesSvg(g) + memLabels(g, compact) + (compact ? dims(F.b.nodes, g.P, 17, 9.5, 30) : reactions(g)) + cursorG(), 'role="img" aria-label="Esquema del pórtico con cargas y reacciones"'); }
   const cursorG = () => '<g class="fcur" visibility="hidden"><circle r="7" style="fill:none;stroke:var(--ink);stroke-width:2"/><circle r="2" style="fill:var(--ink)"/></g>';
   function diagramSvg(W, k) {
     const g = geo(W), res = F.res, flip = flipOf(k), sign = (k === 'M' ? -1 : 1) * (flip ? -1 : 1), col = KIND[k][1]; let mx = 0;
@@ -314,7 +314,7 @@
     if (W !== cv.W || H !== cv.H) { cv.W = W; cv.H = H; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); cv.init = false; }
     const fr = A.st().fr, ids = fr.nodes.map((n) => n.id), had = ids.some((id) => cv.ids.includes(id));
     if (!cv.init || (ids.length && !had) || (!ids.length && cv.ids.length)) { fit(); cv.init = true; } cv.ids = ids;
-    const N = F.b.nodes, idx = F.b.nIdx, g = { P: px, s: cv.s }, sp = stepNow() * cv.s; let o = '';
+    const N = F.b.nodes, idx = F.b.nIdx, g = { P: px, s: cv.s, W: cv.W }, sp = stepNow() * cv.s; let o = '';
     if (sp > 0) o += `<defs><pattern id="frg" x="${r1(cv.ox - sp / 2)}" y="${r1(cv.oy - sp / 2)}" width="${r1(sp)}" height="${r1(sp)}" patternUnits="userSpaceOnUse"><circle cx="${r1(sp / 2)}" cy="${r1(sp / 2)}" r="1.4" style="fill:var(--ln2)"/></pattern></defs><rect width="${cv.W}" height="${cv.H}" style="fill:url(#frg)"/>`;
     o += `<path d="M0,${r1(cv.oy)}H${cv.W}M${r1(cv.ox)},0V${cv.H}" style="stroke:var(--axis);stroke-width:1;stroke-dasharray:3 5;opacity:.55;fill:none"/>`;
     fr.members.forEach((m, k) => {
@@ -335,16 +335,16 @@
     if (Math.abs(dx) >= Math.abs(dy)) { if (ny < 0) { nx = -nx; ny = -ny; } } else if (nx * ((p[0] + q[0]) / 2 - mc[0]) < -1) { nx = -nx; ny = -ny; } else if (Math.abs((p[0] + q[0]) / 2 - mc[0]) <= 1 && nx < 0) { nx = -nx; ny = -ny; }
     return [nx, ny];
   }
-  const centroid = (N) => { const ns = N.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y)); return ns.length ? px(ns.reduce((a, q) => a + q.x, 0) / ns.length, ns.reduce((a, q) => a + q.y, 0) / ns.length) : [0, 0]; };
-  function dims(N) {
-    const mc = centroid(N); let o = '';
+  const centroid = (N, P = px) => { const ns = N.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y)); return ns.length ? P(ns.reduce((a, q) => a + q.x, 0) / ns.length, ns.reduce((a, q) => a + q.y, 0) / ns.length) : [0, 0]; };
+  function dims(N, P = px, d = 26, fs = 11, minL = 46) {
+    const mc = centroid(N, P); let o = '';
     F.b.mem.forEach((m) => {
-      const A0 = N[m.a], B0 = N[m.b], p = px(A0.x, A0.y), q = px(B0.x, B0.y), dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (l < 46) return;
-      const [nx, ny] = sideOf(p, q, mc), d = 26, a = [p[0] + nx * d, p[1] + ny * d], b = [q[0] + nx * d, q[1] + ny * d], tx = dx / l * 5, ty = dy / l * 5, col = 'var(--ink2)';
+      const A0 = N[m.a], B0 = N[m.b], p = P(A0.x, A0.y), q = P(B0.x, B0.y), dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (l < minL) return;
+      const [nx, ny] = sideOf(p, q, mc), a = [p[0] + nx * d, p[1] + ny * d], b = [q[0] + nx * d, q[1] + ny * d], tx = dx / l * 5, ty = dy / l * 5, col = 'var(--ink2)';
       o += `<path d="M${r1(p[0] + nx * 9)},${r1(p[1] + ny * 9)}L${r1(a[0] + nx * 4)},${r1(a[1] + ny * 4)}M${r1(q[0] + nx * 9)},${r1(q[1] + ny * 9)}L${r1(b[0] + nx * 4)},${r1(b[1] + ny * 4)}M${r1(a[0])},${r1(a[1])}L${r1(b[0])},${r1(b[1])}M${r1(a[0] - tx + nx * 4)},${r1(a[1] - ty + ny * 4)}L${r1(a[0] + tx - nx * 4)},${r1(a[1] + ty - ny * 4)}M${r1(b[0] - tx + nx * 4)},${r1(b[1] - ty + ny * 4)}L${r1(b[0] + tx - nx * 4)},${r1(b[1] + ty - ny * 4)}" style="fill:none;stroke:${col};stroke-width:1;opacity:.8"/>`;
       let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
-      const tn = ny * Math.cos(ang * Math.PI / 180) - nx * Math.sin(ang * Math.PI / 180) > 0 ? 1 : -1, c = [(a[0] + b[0]) / 2 + nx * 8 * (tn > 0 ? 1 : 1), (a[1] + b[1]) / 2 + ny * 8];
-      o += `<g transform="rotate(${r1(ang)} ${r1(c[0])} ${r1(c[1])})">${txt(c[0], c[1] + 4 - 0 * tn, `${A.fmt(m.L, 3)} ${A.U().L}`, col, 'middle', 11)}</g>`;
+      const tn = ny * Math.cos(ang * Math.PI / 180) - nx * Math.sin(ang * Math.PI / 180) > 0 ? 1 : -1, c = [(a[0] + b[0]) / 2 + nx * 7, (a[1] + b[1]) / 2 + ny * 7];
+      o += `<g transform="rotate(${r1(ang)} ${r1(c[0])} ${r1(c[1])})">${txt(c[0], c[1] + 4 - 0 * tn, `${A.fmt(m.L, 3)} ${A.U().L}`, col, 'middle', fs)}</g>`;
     });
     return o;
   }
