@@ -103,6 +103,7 @@
       if (l.k === 'mm') b = sel(l.id, 'mem', l.mem, mOpts, 'Barra') + `<div class="grid2">${ff(l.id, 'x', 'Distancia desde el inicio', l.x, U.L)}${ff(l.id, 'M', 'Magnitud M', l.M, U.M)}</div>` + fseg(l.id, 's', l.s, [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']]);
       return `<div class="load"><header><span>${LT[l.k]} ${cnt[l.k]}</span><button data-fdel="l:${l.id}" aria-label="Eliminar carga">×</button></header>${b}</div>`; }).join('');
     A.$('#fr-noload').hidden = fr.loads.length > 0;
+    stepOpts(); editCard();
   }
   function marks() {
     if (!F) return; const is = F.b.issues;
@@ -207,7 +208,7 @@
   }
 
   /* ── vistas ── */
-  function views() { if (!F) return; preview(); diag(); stress(); }
+  function views() { if (!F) return; preview(); diag(); stress(); canvas(); }
   function preview() { const el = A.$('#prev'), W = el.clientWidth; if (!W) return; if (!F.b.ok) { el.innerHTML = '<p class="hint">Agregue nudos y barras.</p>'; return; } try { el.innerHTML = sketch(Math.max(W, 240), window.innerWidth >= 900 ? 360 : 120, true); } catch (e) { el.innerHTML = ''; } }
   function diag() {
     const host = A.$('#fr-sk'), W = host.clientWidth; if (!W) return; let m = '';
@@ -254,7 +255,6 @@
   }
 
   /* ── voladizo en cualquier punto de una barra ── */
-  const num = (v) => String(+(+v).toPrecision(10));
   function createCantilever() {
     const st = A.st(), fr = st.fr, cn = fr.cant, U = A.U(), expr = A.expr; const snap = JSON.stringify(st);
     if (!F || !F.b) return; const bm = F.b.mem.find((m) => m.id === cn.mem); if (!bm) { A.toast('Elija una barra válida (y corrija sus datos).'); return; }
@@ -299,11 +299,12 @@
   }
   function init(api) {
     A = api; const $ = A.$;
+    initCanvas();
     $('#modes').onclick = (e) => { const b = e.target.closest('[data-mode]'); if (b && b.dataset.mode !== A.st().mode) setMode(b.dataset.mode); };
     document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.fid || t.type === 'checkbox' || t.tagName === 'SELECT') return; const fr = A.st().fr, id = t.dataset.fid;
       if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } if (id === 'cant') { fr.cant[t.dataset.k] = t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (it) { it[t.dataset.k] = t.value; later(); } });
     document.addEventListener('change', (e) => { const t = e.target; if (!t.dataset || !t.dataset.fid) return; const fr = A.st().fr, id = t.dataset.fid;
-      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } if (id === 'cant') { fr.cant[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (!it) return; it[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; forms(); compute(); });
+      if (id === 'gen') { fr.gen[t.dataset.k] = t.value; return; } if (id === 'cant') { fr.cant[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; return; } const it = fr.nodes.find((q) => q.id === id) || fr.members.find((q) => q.id === id) || fr.loads.find((q) => q.id === id); if (!it) return; it[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; if (t.tagName === 'INPUT' && t.type !== 'checkbox') { compute(); sync(); } else { forms(); compute(); } });
     let raf = 0; const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; compute(); }); };
     $('#frame-data').addEventListener('click', (e) => {
       const st = A.st(), fr = st.fr, b = e.target.closest('button'); if (!b) return;
@@ -311,7 +312,7 @@
       if (b.id === 'fr-add-n') { const l = fr.nodes[fr.nodes.length - 1]; fr.nodes.push({ id: A.uid(), x: l ? String(+(+l.x + 1).toPrecision(8) || 0) : '0', y: l ? l.y : '0', sup: '' }); forms(); compute(); return; }
       if (b.id === 'fr-add-m') { fr.members.push({ id: A.uid(), a: fr.nodes[0] ? fr.nodes[0].id : '', b: fr.nodes[1] ? fr.nodes[1].id : '', hA: false, hB: false }); forms(); compute(); return; }
       if (b.dataset.fadd) { fr.loads.push(newLoad(b.dataset.fadd, fr)); forms(); compute(); return; }
-      if (b.dataset.fdel) { const [t, id] = b.dataset.fdel.split(':'), snap = JSON.stringify(st); if (t === 'n') { fr.nodes = fr.nodes.filter((q) => q.id !== id); fr.members = fr.members.filter((q) => q.a !== id && q.b !== id); fr.loads = fr.loads.filter((q) => q.node !== id); } else if (t === 'm') { fr.members = fr.members.filter((q) => q.id !== id); fr.loads = fr.loads.filter((q) => q.mem !== id); } else fr.loads = fr.loads.filter((q) => q.id !== id); forms(); compute(); A.toast('Eliminado', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); forms(); compute(); } }); return; }
+      if (b.dataset.fdel) { const [t, id] = b.dataset.fdel.split(':'); removeItem(t, id); return; }
       if (b.dataset.cang != null) { fr.cant.ang = b.dataset.cang; forms(); return; }
       if (b.id === 'fr-cant-go') { createCantilever(); return; }
       if (b.matches('.seg button') && b.dataset.fid === 'cant') { fr.cant[b.dataset.k] = b.dataset.v; forms(); return; }
@@ -326,9 +327,175 @@
     document.addEventListener('input', (e) => { const t = e.target; if (A.st().mode !== 'frame' || !F || !F.res) return; if (t.id === 'fs-r') { cur.x = +t.value; cur.user = true; applyCursor(); stress(); } else if (t.id === 'fs-x') { const m = F.b.mem[cur.mem], v = A.expr(t.value, m.L); if (Number.isFinite(v)) { cur.x = Math.min(Math.max(v, 0), m.L); cur.user = true; applyCursor(); } } });
     document.addEventListener('change', (e) => { if (e.target.id === 'fs-m' && A.st().mode === 'frame') { cur.mem = +e.target.value; cur.x = 0; cur.user = true; applyCursor(); stress(); } });
   }
+  /* ── lienzo de dibujo: nudos y barras ── */
+  const cv = { s: 40, ox: 40, oy: 300, W: 0, H: 0, step: '', tool: 'node', start: null, sel: null, refs: {}, ids: [], hist: [], init: false };
+  const STEPS = { m: ['0.1', '0.25', '0.5', '1', '2', '5'], cm: ['5', '10', '25', '50', '100', '200'], mm: ['50', '100', '250', '500', '1000'], ft: ['0.5', '1', '2', '5', '10'], in: ['2', '6', '12', '24', '48'] };
+  const STEP0 = { m: '0.5', cm: '50', mm: '500', ft: '1', in: '12' };
+  const HINT = {
+    node: 'Toque el lienzo para colocar un nudo (se ajusta a la cuadrícula). Toque un nudo o una barra para editar sus valores.',
+    bar: 'Toque un nudo (o un punto libre) y luego otro para crear la barra entre ambos.',
+    move: 'Arrastre un nudo para moverlo. Arrastre el fondo para desplazar la vista; pellizque o use la rueda para acercar.',
+    del: 'Toque un nudo o una barra para eliminarlo (se puede deshacer).',
+  };
+  const num = (v) => String(+(+v).toPrecision(10));
+  const px = (x, y) => [cv.ox + x * cv.s, cv.oy - y * cv.s];
+  const toX = (p) => (p[0] - cv.ox) / cv.s, toY = (p) => (cv.oy - p[1]) / cv.s;
+  function stepNow() { const st = +cv.step; if (!(st > 0)) return 0; let k = 1, i = 0; const f = [2, 2.5, 2]; while (st * k * cv.s < 14 && i < 40) { k *= f[i % 3]; i++; } return st * k; }
+  const snapV = (v) => { const s = stepNow(); return s ? num(Math.round(v / s) * s) : num(v); };
+  const rec = () => { cv.hist.push(JSON.stringify(A.st().fr)); if (cv.hist.length > 40) cv.hist.shift(); };
+  const nodeById = (id) => A.st().fr.nodes.find((q) => q.id === id);
+  function fit() {
+    const pts = F && F.b ? F.b.nodes.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y)) : [], m = 66; let x0 = 0, x1 = 8, y0 = -0.5, y1 = 5;
+    if (pts.length > 1) { const a = Math.min(...pts.map((q) => q.x)), b = Math.max(...pts.map((q) => q.x)), c = Math.min(...pts.map((q) => q.y)), d = Math.max(...pts.map((q) => q.y)); if (Math.max(b - a, d - c) > 1e-9) { x0 = a; x1 = b; y0 = c; y1 = d; } }
+    const Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9); let s = Math.min((cv.W - 2 * m) / Wm, (cv.H - 2 * m) / Hm); if (!Number.isFinite(s) || s <= 0) s = 40;
+    cv.s = s; cv.ox = (cv.W - Wm * s) / 2 - x0 * s; cv.oy = (cv.H + Hm * s) / 2 + y0 * s;
+  }
+  function canvas() {
+    const box = A.$('#fr-cv'); if (!box || !F || A.st().mode !== 'frame') return; const W = Math.floor(box.clientWidth); if (W < 50) return;
+    const H = window.innerWidth >= 900 ? 440 : 320, svg = A.$('#fr-svg');
+    if (W !== cv.W || H !== cv.H) { cv.W = W; cv.H = H; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); cv.init = false; }
+    const fr = A.st().fr, ids = fr.nodes.map((n) => n.id), had = ids.some((id) => cv.ids.includes(id));
+    if (!cv.init || (ids.length && !had) || (!ids.length && cv.ids.length)) { fit(); cv.init = true; } cv.ids = ids;
+    const N = F.b.nodes, idx = F.b.nIdx, g = { P: px, s: cv.s }, sp = stepNow() * cv.s; let o = '';
+    if (sp > 0) o += `<defs><pattern id="frg" x="${r1(cv.ox - sp / 2)}" y="${r1(cv.oy - sp / 2)}" width="${r1(sp)}" height="${r1(sp)}" patternUnits="userSpaceOnUse"><circle cx="${r1(sp / 2)}" cy="${r1(sp / 2)}" r="1.4" style="fill:var(--ln2)"/></pattern></defs><rect width="${cv.W}" height="${cv.H}" style="fill:url(#frg)"/>`;
+    o += `<path d="M0,${r1(cv.oy)}H${cv.W}M${r1(cv.ox)},0V${cv.H}" style="stroke:var(--axis);stroke-width:1;stroke-dasharray:3 5;opacity:.55;fill:none"/>`;
+    fr.members.forEach((m, k) => {
+      const a = idx[m.a], b = idx[m.b]; if (a == null || b == null || a === b) return; const A0 = N[a], B0 = N[b]; if (![A0.x, A0.y, B0.x, B0.y].every(Number.isFinite)) return;
+      const p = px(A0.x, A0.y), q = px(B0.x, B0.y), on = cv.sel && cv.sel.t === 'm' && cv.sel.id === m.id, mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1;
+      o += `<line x1="${r1(p[0])}" y1="${r1(p[1])}" x2="${r1(q[0])}" y2="${r1(q[1])}" style="stroke:${on ? 'var(--brand)' : 'var(--edge)'};stroke-width:${on ? 6 : 5};stroke-linecap:round;opacity:.92"/>${txt(mx + dy / l * 14, my - dx / l * 14 + 4, 'B' + (k + 1), 'var(--ink2)', 'middle', 10.5)}`;
+    });
+    try { o += supports(g) + loadsSvg(g); } catch (e) { /* datos incompletos */ }
+    fr.nodes.forEach((n, i) => {
+      const q = N[i]; if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) return; const p = px(q.x, q.y), on = cv.sel && cv.sel.t === 'n' && cv.sel.id === n.id;
+      if (cv.start === n.id) o += `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="14" style="fill:none;stroke:var(--load);stroke-width:2.5;stroke-dasharray:4 3"/>`;
+      o += `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="7" style="fill:var(--sf);stroke:${on ? 'var(--brand)' : 'var(--edge)'};stroke-width:${on ? 3.4 : 2.4}"/>${txt(p[0] + 12, p[1] - 10, 'N' + (i + 1), 'var(--ink)', 'start', 11)}`;
+    });
+    A.$('#fr-layer').innerHTML = o;
+  }
+  function segDist(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0; return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy)); }
+  function hitAt(p, touch) {
+    const fr = A.st().fr, N = F.b.nodes, idx = F.b.nIdx, rn = touch ? 20 : 13; let best = null, bd = 1e9;
+    fr.nodes.forEach((n, i) => { const q = N[i]; if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) return; const c = px(q.x, q.y), d = Math.hypot(c[0] - p[0], c[1] - p[1]); if (d < rn && d < bd) { bd = d; best = { t: 'n', id: n.id }; } });
+    if (best) return best; const rb = touch ? 14 : 9;
+    fr.members.forEach((m) => { const a = idx[m.a], b = idx[m.b]; if (a == null || b == null || a === b) return; const A0 = N[a], B0 = N[b]; if (![A0.x, A0.y, B0.x, B0.y].every(Number.isFinite)) return; const d = segDist(p, px(A0.x, A0.y), px(B0.x, B0.y)); if (d < rb && d < bd) { bd = d; best = { t: 'm', id: m.id }; } });
+    return best;
+  }
+  function addNodeAt(p) {
+    const fr = A.st().fr, x = snapV(toX(p)), y = snapV(toY(p)), ex = fr.nodes.find((n) => Math.abs(A.expr(n.x, NaN) - +x) < 1e-9 && Math.abs(A.expr(n.y, NaN) - +y) < 1e-9); if (ex) return ex.id;
+    rec(); const id = A.uid(); fr.nodes.push({ id, x, y, sup: '' }); return id;
+  }
+  function commit() { forms(); compute(); }
+  function removeItem(t, id) {
+    const st = A.st(), fr = st.fr, snap = JSON.stringify(st);
+    if (t === 'n') { fr.nodes = fr.nodes.filter((q) => q.id !== id); fr.members = fr.members.filter((q) => q.a !== id && q.b !== id); fr.loads = fr.loads.filter((q) => q.node !== id); }
+    else if (t === 'm') { fr.members = fr.members.filter((q) => q.id !== id); fr.loads = fr.loads.filter((q) => q.mem !== id); } else fr.loads = fr.loads.filter((q) => q.id !== id);
+    if (cv.sel && cv.sel.id === id) cv.sel = null; if (cv.start === id) cv.start = null; commit();
+    A.toast('Eliminado', { l: 'Deshacer', f: () => { A.setState(JSON.parse(snap)); commit(); } });
+  }
+  function tapAt(p, hit) {
+    const fr = A.st().fr, tool = cv.tool;
+    if (tool === 'del') { if (hit) removeItem(hit.t, hit.id); return; }
+    if (tool === 'bar') {
+      if (hit && hit.t === 'm') { cv.sel = hit; commit(); return; }
+      const id = hit ? hit.id : addNodeAt(p);
+      if (!cv.start) { cv.start = id; cv.sel = { t: 'n', id }; commit(); return; }
+      if (cv.start === id) { cv.start = null; commit(); return; }
+      if (!fr.members.some((m) => (m.a === cv.start && m.b === id) || (m.a === id && m.b === cv.start))) { rec(); const mid = A.uid(); fr.members.push({ id: mid, a: cv.start, b: id, hA: false, hB: false }); cv.sel = { t: 'm', id: mid }; } else cv.sel = null;
+      cv.start = null; commit(); return;
+    }
+    if (hit) { cv.sel = hit; commit(); return; }
+    if (tool === 'node') { const id = addNodeAt(p); cv.sel = { t: 'n', id }; commit(); return; }
+    cv.sel = null; commit();
+  }
+  function showPos(p) { const el = A.$('#fr-pos'); if (!el) return; if (!p) { el.textContent = ''; return; } const U = A.U(); el.textContent = `x = ${snapV(toX(p))}  y = ${snapV(toY(p))} ${U.L}`; }
+  function rubber(p) {
+    const rb = A.$('#fr-rb'); if (!rb) return; const n = cv.tool === 'bar' && cv.start && F ? nodeById(cv.start) : null, i = n ? F.b.nIdx[n.id] : null;
+    if (!p || i == null || !Number.isFinite(F.b.nodes[i].x)) { rb.setAttribute('visibility', 'hidden'); return; }
+    const a = px(F.b.nodes[i].x, F.b.nodes[i].y), q = px(+snapV(toX(p)), +snapV(toY(p))); rb.setAttribute('x1', a[0]); rb.setAttribute('y1', a[1]); rb.setAttribute('x2', q[0]); rb.setAttribute('y2', q[1]); rb.setAttribute('visibility', 'visible');
+  }
+  function setTool(t) {
+    cv.tool = t; cv.start = null; A.$$('#fr-tools [data-ftool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ftool === t))); A.$('#fr-hint').textContent = HINT[t]; rubber(null); canvas();
+  }
+  function zoomAt(c, f) { const s = Math.min(Math.max(cv.s * f, 2), 600), k = s / cv.s; cv.ox = c[0] - (c[0] - cv.ox) * k; cv.oy = c[1] - (c[1] - cv.oy) * k; cv.s = s; canvas(); }
+  function initCanvas() {
+    const $ = A.$, box = $('#fr-cv');
+    box.innerHTML = '<svg id="fr-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Lienzo para dibujar el pórtico"><g id="fr-layer"></g><line id="fr-rb" visibility="hidden" style="stroke:var(--load);stroke-width:2.5;stroke-dasharray:6 5;pointer-events:none"/><text id="fr-pos" x="8" y="16" style="font:600 11px system-ui;fill:var(--ink2);pointer-events:none"></text></svg>';
+    const svg = $('#fr-svg'), ptrs = new Map(); let g = null;
+    const pt = (e) => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) * (cv.W / (r.width || cv.W)), (e.clientY - r.top) * (cv.H / (r.height || cv.H))]; };
+    const pair = () => { const a = [...ptrs.values()]; return { d: Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) || 1, c: [(a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2] }; };
+    svg.addEventListener('pointerdown', (e) => {
+      if (!F) return; try { svg.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } const p = pt(e); ptrs.set(e.pointerId, p);
+      if (ptrs.size === 2) { const q = pair(); g = { k: 'pinch', d0: q.d, s0: cv.s, ox0: cv.ox, oy0: cv.oy, c0: q.c }; rubber(null); return; }
+      if (ptrs.size > 2) return;
+      const touch = e.pointerType !== 'mouse', hit = hitAt(p, touch); g = { k: cv.tool === 'move' && hit && hit.t === 'n' ? 'node' : 'tap', p0: p, hit, moved: false, ox0: cv.ox, oy0: cv.oy, touch };
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!F) return; const p = pt(e); if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, p);
+      if (g && g.k === 'pinch' && ptrs.size === 2) { const q = pair(), s = Math.min(Math.max(g.s0 * q.d / g.d0, 2), 600), wx = (g.c0[0] - g.ox0) / g.s0, wy = (g.oy0 - g.c0[1]) / g.s0; cv.s = s; cv.ox = q.c[0] - wx * s; cv.oy = q.c[1] + wy * s; canvas(); return; }
+      if (e.pointerType === 'mouse' || g) showPos(p); if (!g || e.pointerId !== undefined && !ptrs.has(e.pointerId)) { rubber(p); return; }
+      const dx = p[0] - g.p0[0], dy = p[1] - g.p0[1]; if (!g.moved && Math.hypot(dx, dy) < (g.touch ? 8 : 5)) { rubber(p); return; }
+      if (!g.moved) { g.moved = true; if (g.k === 'node') rec(); }
+      if (g.k === 'node') { const n = nodeById(g.hit.id); if (n) { n.x = snapV(toX(p)); n.y = snapV(toY(p)); cv.sel = g.hit; later2(); } }
+      else { cv.ox = g.ox0 + dx; cv.oy = g.oy0 + dy; canvas(); }
+      rubber(null);
+    });
+    const end = (e, cancel) => {
+      const was = g; ptrs.delete(e.pointerId); if (ptrs.size) { if (was && was.k === 'pinch') g = null; return; }
+      g = null; if (!was || cancel) return;
+      if (was.k === 'tap' && !was.moved) tapAt(was.p0, was.hit); else if (was.k === 'node') { if (was.moved) commit(); else { cv.sel = was.hit; commit(); } }
+    };
+    svg.addEventListener('pointerup', (e) => end(e, false)); svg.addEventListener('pointercancel', (e) => end(e, true));
+    svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { showPos(null); rubber(null); } });
+    svg.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(pt(e), Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+    $('#fr-tools').addEventListener('click', (e) => { const b = e.target.closest('[data-ftool]'); if (b) setTool(b.dataset.ftool); });
+    $('#fr-cvbar').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-fz]'); if (!b) return; const c = [cv.W / 2, cv.H / 2];
+      if (b.dataset.fz === 'in') zoomAt(c, 1.4); else if (b.dataset.fz === 'out') zoomAt(c, 1 / 1.4); else if (b.dataset.fz === 'fit') { fit(); canvas(); }
+      else if (b.dataset.fz === 'undo') { if (!cv.hist.length) { A.toast('Nada que deshacer.'); return; } A.st().fr = JSON.parse(cv.hist.pop()); cv.sel = null; cv.start = null; commit(); }
+    });
+    $('#fr-step').addEventListener('change', (e) => { cv.step = e.target.value; canvas(); });
+    document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.rel) return; const d = A.expr(t.value, NaN); t.classList.toggle('bad', !Number.isFinite(d)); relSet(t.dataset.rel, t.value); later2(); });
+    document.addEventListener('change', (e) => { const t = e.target; if (t.dataset && t.dataset.refsel != null && cv.sel) { cv.refs[cv.sel.id] = t.value; editCard(); } });
+    window.addEventListener('resize', () => { if (F) canvas(); });
+    setTool('node');
+  }
+  let raf2 = 0; const later2 = () => { if (!raf2) raf2 = requestAnimationFrame(() => { raf2 = 0; compute(); sync(); }); };
+  function refFor(n) { if (cv.refs[n.id] !== undefined) return cv.refs[n.id]; const m = A.st().fr.members.find((q) => q.b === n.id); return m ? m.a : ''; }
+  function relCtx() {
+    const fr = A.st().fr, s = cv.sel; if (!s) return null;
+    if (s.t === 'n') { const n = fr.nodes.find((q) => q.id === s.id); return n ? { tgt: n, ref: fr.nodes.find((q) => q.id === refFor(n)) || null } : null; }
+    const m = fr.members.find((q) => q.id === s.id), a = m && fr.nodes.find((q) => q.id === m.a), b = m && fr.nodes.find((q) => q.id === m.b); return a && b ? { tgt: b, ref: a } : null;
+  }
+  function relVal(key) { const c = relCtx(); if (!c) return null; const k = key.slice(-1), t = A.expr(c.tgt[k], NaN), r = c.ref ? A.expr(c.ref[k], NaN) : 0; return Number.isFinite(t) && Number.isFinite(r) ? num(t - r) : null; }
+  function relSet(key, txt) { const c = relCtx(); if (!c) return; const k = key.slice(-1), d = A.expr(txt, NaN), r = c.ref ? A.expr(c.ref[k], NaN) : 0; if (Number.isFinite(d) && Number.isFinite(r)) c.tgt[k] = num(r + d); }
+  function sync() {
+    const fr = A.st().fr, act = document.activeElement;
+    A.$$('#frame-data input[data-fid]').forEach((i) => { if (i === act || i.type === 'checkbox') return; const it = fr.nodes.find((q) => q.id === i.dataset.fid) || fr.members.find((q) => q.id === i.dataset.fid); if (it && it[i.dataset.k] != null && String(it[i.dataset.k]) !== i.value) i.value = it[i.dataset.k]; });
+    A.$$('#fr-edit [data-rel]').forEach((i) => { if (i === act) return; const v = relVal(i.dataset.rel); if (v != null) i.value = v; });
+    const el = A.$('#fr-edit [data-len]'); if (el) { const dx = relVal('m:dx'), dy = relVal('m:dy'); el.textContent = dx != null && dy != null ? A.fmt(Math.hypot(+dx, +dy), 3) : '—'; }
+  }
+  function stepOpts() {
+    const U = A.U(), list = STEPS[U.L] || STEPS.m; if (!list.includes(cv.step)) cv.step = STEP0[U.L] || '0.5';
+    A.$('#fr-step').innerHTML = list.map((v) => `<option value="${v}"${v === cv.step ? ' selected' : ''}>${v.replace('.', ',')} ${U.L}</option>`).join('');
+  }
+  function editCard() {
+    const el = A.$('#fr-edit'); if (!el) return; const fr = A.st().fr, U = A.U(), s = cv.sel, ri = (id) => 'N' + (fr.nodes.findIndex((q) => q.id === id) + 1);
+    const rel = (k, lab) => `<label class="f">${lab}<span class="u">${U.L}</span><input data-rel="${k}" inputmode="decimal" autocomplete="off" spellcheck="false" value="${A.esc(relVal(k) == null ? '' : relVal(k))}"></label>`;
+    if (!s) { el.innerHTML = ''; return; }
+    if (s.t === 'n') {
+      const n = fr.nodes.find((q) => q.id === s.id); if (!n) { cv.sel = null; el.innerHTML = ''; return; }
+      const r = refFor(n), nb = [...new Set(fr.members.filter((m) => m.a === n.id || m.b === n.id).map((m) => (m.a === n.id ? m.b : m.a)))];
+      if (r && !nb.includes(r) && fr.nodes.some((q) => q.id === r)) nb.push(r);
+      el.innerHTML = `<div class="ec"><header><b>Nudo ${ri(n.id)}</b><button class="mini" data-fdel="n:${n.id}">🗑 Eliminar</button></header><label class="f">Medir respecto a<select data-refsel><option value=""${r ? '' : ' selected'}>Origen (0, 0)</option>${nb.map((id) => `<option value="${id}"${id === r ? ' selected' : ''}>Nudo ${ri(id)}</option>`).join('')}</select></label><div class="grid2">${rel('n:x', r ? `Distancia horizontal desde ${ri(r)}` : 'x')}${rel('n:y', r ? `Altura desde ${ri(r)}` : 'y (altura)')}</div><p class="hint">Al cambiar un valor se mueve este nudo y las barras unidas a él. También puede arrastrarlo con «Mover».</p></div>`;
+    } else {
+      const m = fr.members.find((q) => q.id === s.id); if (!m) { cv.sel = null; el.innerHTML = ''; return; }
+      el.innerHTML = `<div class="ec"><header><b>Barra B${fr.members.indexOf(m) + 1}</b><span class="hint" style="margin:0 auto 0 10px">${ri(m.a)} → ${ri(m.b)} · longitud <b data-len>—</b> ${U.L}</span><button class="mini" data-fdel="m:${m.id}">🗑 Eliminar</button></header><div class="grid2">${rel('m:dx', `Δx de ${ri(m.a)} a ${ri(m.b)}`)}${rel('m:dy', `Δy (altura) de ${ri(m.a)} a ${ri(m.b)}`)}</div><div class="chks"><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula al inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula al final</label></div><p class="hint">Cambiar Δx o Δy mueve el nudo final (${ri(m.b)}) y las barras unidas a él.</p></div>`;
+    }
+    sync();
+  }
   /* ── conversión de unidades y ejemplos ── */
-  function convert(o, n, fF, fL) { const fr = A.st().fr, cv = A.cv; if (!fr) return; fr.nodes.forEach((q) => { q.x = cv(q.x, fL); q.y = cv(q.y, fL); }); const g = fr.gen; g.w = cv(g.w, fL); g.h = cv(g.h, fL);
-    fr.loads.forEach((l) => { for (const k of ['x', 'x1', 'x2']) if (k in l) l[k] = cv(l[k], fL); for (const k of ['F']) if (k in l) l[k] = cv(l[k], fF); for (const k of ['q1', 'q2']) if (k in l) l[k] = cv(l[k], fF / fL); if ('M' in l) l.M = cv(l.M, fF * fL); }); }
+  function convert(o, n, fF, fL) { const fr = A.st().fr, cvf = A.cv; if (!fr) return; cv.init = false; cv.step = ''; fr.nodes.forEach((q) => { q.x = cvf(q.x, fL); q.y = cvf(q.y, fL); }); const g = fr.gen; g.w = cvf(g.w, fL); g.h = cvf(g.h, fL);
+    fr.loads.forEach((l) => { for (const k of ['x', 'x1', 'x2']) if (k in l) l[k] = cvf(l[k], fL); for (const k of ['F']) if (k in l) l[k] = cvf(l[k], fF); for (const k of ['q1', 'q2']) if (k in l) l[k] = cvf(l[k], fF / fL); if ('M' in l) l.M = cvf(l.M, fF * fL); }); }
   function examples() {
     const mk = (g, loadsFn) => () => { const fr = gen(Object.assign(defGen(), g)); fr.gen = Object.assign(defGen(), g); fr.flip = {}; fr.loads = loadsFn(fr); return { mode: 'frame', fr }; };
     const top = (fr, nb, j) => fr.nodes[j * (nb + 1)], beam = (fr, i) => fr.members[fr.members.length - 1 - i];
