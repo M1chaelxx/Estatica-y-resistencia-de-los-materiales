@@ -17,6 +17,7 @@
 <header class="bar">
   <div class="brand"><b>ResMat</b><span>Resistencia de Materiales</span></div>
   <div class="acts">
+    <button id="b-guide" title="Guía de uso">Guía</button>
     <button id="b-ex" title="Ejemplos">Ejemplos</button>
     <button id="b-dl" title="Descargar">Descargar</button>
     <button id="b-reset" title="Limpiar">Limpiar</button>
@@ -90,6 +91,63 @@
     <div class="card" id="st-env"></div>
   </section>
 </main>
+<dialog id="d-guide" class="guide"><h2>Guía de uso</h2>
+<details open><summary>Cómo está organizada la app</summary>
+<p>La app tiene tres pestañas: <b>1 · Datos</b> (armar la estructura y las cargas), <b>2 · Diagramas</b> (resultados) y <b>3 · Esfuerzos</b> (tensiones en una sección).</p>
+<p>Arriba elegís el tipo de estructura: <b>Viga</b> o <b>Pórtico</b>. Los botones de la barra superior son <b>Ejemplos</b> (casos ya armados), <b>Descargar</b> (PNG, CSV o PDF) y <b>Limpiar</b> (borra todo y se puede deshacer).</p>
+<p>Todo se calcula solo, en cuanto los datos son válidos. Los campos con error se marcan en rojo con un texto debajo.</p>
+</details>
+<details><summary>Viga: paso a paso</summary>
+<p>1. En <b>Viga y apoyos</b> elegí un modelo (bi-apoyada, empotrada-libre, continua, Gerber…) o armá los apoyos a mano con <b>+ Agregar</b>: tipo y posición de cada uno (articulado, rodillo, empotrado, deslizante).</p>
+<p>2. Escribí la <b>longitud total L</b>. Las posiciones aceptan expresiones: <code>L/2</code>, <code>2L/3</code>, <code>L-1,5</code>. Podés usar coma o punto decimal.</p>
+<p>3. En <b>Cargas</b> agregá: puntual, distribuida (uniforme o variable), con ángulo, momento o torsión. Cada carga tiene su posición, magnitud y sentido (hacia abajo / arriba).</p>
+<p>4. Elegí la <b>sección transversal</b> (rectángulo, círculo, tubo, perfil I…), sus dimensiones, el módulo E y la tensión de fluencia σy.</p>
+<p>5. Mirá los resultados en <b>Diagramas</b> y <b>Esfuerzos</b>.</p>
+</details>
+<details><summary>Pórtico: dibujar sobre el lienzo</summary>
+<p>En <b>Dibujar pórtico</b> se trabaja tocando el lienzo. Herramientas:</p>
+<ul>
+<li><b>● Nudo:</b> tocá el lienzo para colocar un nudo (se ajusta a la cuadrícula). Si tocás sobre una barra, la divide en ese punto.</li>
+<li><b>╱ Barra:</b> tocá un nudo (o un punto libre, o un punto de otra barra) y luego otro punto. Se crea la barra entre ambos. Si pasa por nudos existentes, se divide en tramos conectados.</li>
+<li><b>✥ Mover:</b> arrastrá un nudo para moverlo. Arrastrando el fondo se desplaza la vista. Tocá un nudo, una barra o una carga para editarla.</li>
+<li><b>↓ Carga:</b> elegí tipo (puntual, distribuida, momento), dirección y magnitud, y tocá un nudo o cualquier punto de una barra.</li>
+<li><b>🗑 Borrar:</b> tocá un nudo, una barra o una carga para eliminarla. Siempre se puede <b>Deshacer</b>.</li>
+</ul>
+<p>Controles del lienzo: <b>Cuadrícula</b> (paso del imán), <b>− / ＋</b> y rueda del mouse o pellizco con dos dedos (zoom), <b>Ajustar vista</b> (encuadra todo) y <b>↶ Deshacer</b>. El casillero <b>Dividir barras automáticamente</b> puede apagarse si no querés que las barras se partan solas.</p>
+<p>Cada barra muestra su <b>cota de longitud</b>, también en la vista previa pequeña del costado.</p>
+<p>Al tocar un elemento se abre su <b>tarjeta de edición</b>: en un nudo, sus coordenadas (podés medirlas respecto al origen o a un nudo vecino, por ejemplo «altura del piso»); en una barra, Δx, Δy y las rótulas al inicio o al final; en una carga, todos sus valores.</p>
+<p>Los <b>apoyos</b> se eligen en la tabla <b>Nudos y apoyos</b> (libre, empotrado, articulado, rodillo vertical u horizontal). La <b>Plantilla rápida</b> genera un pórtico de varios pisos y crujías de una vez (reemplaza el dibujo).</p>
+<p>Toda la estructura usa la misma sección y el mismo material. Si el pórtico es inestable, las piezas sin apoyos se marcan en <b>rojo</b> y aparece un aviso con el motivo.</p>
+</details>
+<details><summary>Unidades</summary>
+<p>En la tarjeta <b>Unidades</b> elegís fuerza (N, kN, kgf, tonf, lbf, kip), longitud, dimensiones de la sección (mm, cm, m, in) y tensiones (MPa, kPa, GPa, psi, ksi, kgf/cm²).</p>
+<p>Al cambiar de unidad, los valores numéricos ya escritos se <b>convierten automáticamente</b>. Las expresiones con L se dejan como están.</p>
+</details>
+<details><summary>Diagramas y cómo leerlos</summary>
+<p>En <b>Diagramas</b> aparecen el esquema con reacciones y los gráficos de <b>V</b> (cortante), <b>M</b> (momento flector), <b>N</b> (normal), <b>T</b> (torsión, en vigas) y la <b>deformada</b>. Los máximos y mínimos están marcados.</p>
+<p><b>Tocá o arrastrá</b> sobre un gráfico para leer los valores en cualquier punto: la barra superior muestra posición, N, V, M y desplazamiento. En el pórtico, al arrastrar se mantiene la barra donde empezaste; para cambiar de barra, soltá y volvé a tocar.</p>
+<p><b>⇅ Invertir</b> cambia el lado positivo de ese gráfico. Es solo visual: no cambia ningún resultado.</p>
+<p>Convenciones: V positivo cuando las fuerzas a la izquierda empujan hacia arriba; M positivo cuando la viga se curva con fibras inferiores traccionadas; N positivo en tracción. En el pórtico el momento se dibuja del lado traccionado.</p>
+</details>
+<details><summary>Esfuerzos</summary>
+<p>En <b>Esfuerzos</b> elegís una barra o posición (con el deslizador o escribiendo la distancia) y la app calcula: σ axial, σ de flexión, τ de corte y torsión, esfuerzos principales, τ máxima, <b>círculo de Mohr</b>, <b>von Mises</b> y <b>Tresca</b>, y el <b>factor de seguridad</b> n = σy / σ von Mises.</p>
+<p>Elegí el punto de la sección (fibra superior, eje neutro, fibra inferior) para ver su estado de tensiones. Para vigas también hay una envolvente a lo largo de toda la viga.</p>
+</details>
+<details><summary>Descargar y guardar</summary>
+<p><b>Descargar</b> ofrece: imagen <b>PNG</b> de la estructura y los diagramas, <b>CSV</b> con los resultados (se abre en Excel) y <b>PDF / imprimir</b>.</p>
+<p>Los datos se guardan solos en tu dispositivo: al volver a abrir la app, seguís donde dejaste.</p>
+</details>
+<details><summary>Instalar y usar sin conexión</summary>
+<p>La app es una <b>PWA</b>: desde el navegador podés instalarla (botón de instalar en la barra de direcciones en Chrome/Edge, o «Agregar a pantalla de inicio» en el celular).</p>
+<p>Después de abrirla <b>una vez con internet</b>, funciona sin conexión. Cuando hay una versión nueva aparece un aviso con el botón <b>Actualizar</b>.</p>
+</details>
+<details><summary>Problemas frecuentes</summary>
+<p><b>«El pórtico es inestable (mecanismo)»:</b> hay una pieza sin apoyos o mal conectada. Revisá lo marcado en rojo: un nudo puesto sobre una barra sin dividirla no la conecta (con la división automática activada, se conecta solo).</p>
+<p><b>Una carga quedó en otro lugar al cambiar medidas:</b> al dividir una barra, las posiciones de sus cargas pasan a números fijos. Volvé a escribir la posición (por ejemplo <code>L/2</code>) en esa carga.</p>
+<p><b>No puedo tocar un nudo en el lienzo:</b> probá acercar con el zoom, o usá la herramienta <b>Mover</b>.</p>
+<p><b>Los resultados no cambian al invertir un gráfico:</b> es lo esperado; invertir solo cambia el dibujo.</p>
+</details>
+<button data-close class="btn">Cerrar</button></dialog>
 <dialog id="d-ex"><h2>Ejemplos</h2><div id="ex-list"></div><button data-close class="btn">Cerrar</button></dialog>
 <dialog id="d-dl"><h2>Descargar</h2><div class="dl"><button data-x="png" class="btn p">Imagen PNG (viga y diagramas)</button><button data-x="csv" class="btn">Datos CSV</button><button data-x="print" class="btn">PDF / imprimir</button></div><button data-close class="btn">Cerrar</button></dialog>
 <div id="toast" class="toast" hidden></div>
