@@ -30,6 +30,7 @@
 </nav>
 <div class="modes" id="modes" role="radiogroup" aria-label="Tipo de estructura"><button data-mode="beam" role="radio" aria-checked="true">Viga</button><button data-mode="frame" role="radio" aria-checked="false">Pórtico</button></div>
 <main>
+  <div id="report-head"></div>
   <section id="p-data" class="panel on">
     <div class="card sticky"><div id="prev"></div></div>
     <div id="beam-data">
@@ -104,8 +105,8 @@
 <details><summary>Viga: paso a paso</summary>
 <p>1. En <b>Viga y apoyos</b> elegí un modelo (bi-apoyada, empotrada-libre, continua, Gerber…) o armá los apoyos a mano con <b>+ Agregar</b>: tipo y posición de cada uno (articulado, rodillo, empotrado, deslizante).</p>
 <p>2. Escribí la <b>longitud total L</b>. Las posiciones aceptan expresiones: <code>L/2</code>, <code>2L/3</code>, <code>L-1,5</code>. Podés usar coma o punto decimal.</p>
-<p>3. En <b>Cargas</b> agregá: puntual, distribuida (uniforme o variable), con ángulo, momento o torsión. Cada carga tiene su posición, magnitud y sentido (hacia abajo / arriba).</p>
-<p>4. Elegí la <b>sección transversal</b> (rectángulo, círculo, tubo, perfil I…), sus dimensiones, el módulo E y la tensión de fluencia σy.</p>
+<p>3. Podés <b>colocar las cargas tocando la viga</b>: en «Colocar cargas tocando la viga» elegí tipo (puntual, distribuida, momento, torsión), sentido y magnitud, y tocá la viga donde la quieras. En «Distribuida», tocá y arrastrá para marcar desde dónde hasta dónde (un toque simple la aplica en toda la viga). También podés agregarlas con los botones de <b>Cargas</b> (incluye «Con ángulo») y editar posición, magnitud y sentido de cada una.</p>
+<p>4. Elegí la <b>sección</b> (perfil normalizado o forma con sus dimensiones) y el <b>material</b> (lista o valores propios). Son opcionales: sin ellos se calculan igual las reacciones y los diagramas.</p>
 <p>5. Mirá los resultados en <b>Diagramas</b> y <b>Esfuerzos</b>.</p>
 </details>
 <details><summary>Pórtico: dibujar sobre el lienzo</summary>
@@ -114,14 +115,20 @@
 <li><b>● Nudo:</b> tocá el lienzo para colocar un nudo (se ajusta a la cuadrícula). Si tocás sobre una barra, la divide en ese punto.</li>
 <li><b>╱ Barra:</b> tocá un nudo (o un punto libre, o un punto de otra barra) y luego otro punto. Se crea la barra entre ambos. Si pasa por nudos existentes, se divide en tramos conectados.</li>
 <li><b>✥ Mover:</b> arrastrá un nudo para moverlo. Arrastrando el fondo se desplaza la vista. Tocá un nudo, una barra o una carga para editarla.</li>
+<li><b>▲ Apoyo:</b> elegí el tipo (empotrado, articulado, rodillo horizontal o vertical, o «Quitar») y tocá el nudo.</li>
 <li><b>↓ Carga:</b> elegí tipo (puntual, distribuida, momento), dirección y magnitud, y tocá un nudo o cualquier punto de una barra.</li>
 <li><b>🗑 Borrar:</b> tocá un nudo, una barra o una carga para eliminarla. Siempre se puede <b>Deshacer</b>.</li>
 </ul>
 <p>Controles del lienzo: <b>Cuadrícula</b> (paso del imán), <b>− / ＋</b> y rueda del mouse o pellizco con dos dedos (zoom), <b>Ajustar vista</b> (encuadra todo) y <b>↶ Deshacer</b>. El casillero <b>Dividir barras automáticamente</b> puede apagarse si no querés que las barras se partan solas.</p>
 <p>Cada barra muestra su <b>cota de longitud</b>, también en la vista previa pequeña del costado.</p>
 <p>Al tocar un elemento se abre su <b>tarjeta de edición</b>: en un nudo, sus coordenadas (podés medirlas respecto al origen o a un nudo vecino, por ejemplo «altura del piso»); en una barra, Δx, Δy y las rótulas al inicio o al final; en una carga, todos sus valores.</p>
-<p>Los <b>apoyos</b> se eligen en la tabla <b>Nudos y apoyos</b> (libre, empotrado, articulado, rodillo vertical u horizontal). La <b>Plantilla rápida</b> genera un pórtico de varios pisos y crujías de una vez (reemplaza el dibujo).</p>
+<p>El apoyo de un nudo también se cambia en su tarjeta de edición o en la tabla <b>Nudos y apoyos</b>. La <b>Plantilla rápida</b> genera un pórtico de varios pisos y crujías de una vez (reemplaza el dibujo).</p>
 <p>Toda la estructura usa la misma sección y el mismo material. Si el pórtico es inestable, las piezas sin apoyos se marcan en <b>rojo</b> y aparece un aviso con el motivo.</p>
+</details>
+<details><summary>Sección, perfiles y material</summary>
+<p>En la tarjeta <b>Sección transversal y material</b> podés elegir un <b>perfil normalizado</b> (IPE, HEB, tubos cuadrados, rectangulares y circulares, barras redondas, madera) o definir una forma con sus dimensiones. El <b>material</b> se elige de una lista (aceros, aluminios, titanio, hormigón, madera) o se escribe E y σy a mano.</p>
+<p>Los perfiles se cargan como sección idealizada (sin radios de acuerdo): sus propiedades quedan un 3–6 % por debajo del catálogo.</p>
+<p><b>Sin definir:</b> podés dejar la sección y/o el material sin definir. La app calcula igual las <b>reacciones y los diagramas</b> (N, V, M, T); para la deformada y los esfuerzos hacen falta ambos. En pórticos sin material se desprecia la deformación axial.</p>
 </details>
 <details><summary>Unidades</summary>
 <p>En la tarjeta <b>Unidades</b> elegís fuerza (N, kN, kgf, tonf, lbf, kip), longitud, dimensiones de la sección (mm, cm, m, in) y tensiones (MPa, kPa, GPa, psi, ksi, kgf/cm²).</p>
@@ -138,7 +145,8 @@
 <p>Elegí el punto de la sección (fibra superior, eje neutro, fibra inferior) para ver su estado de tensiones. Para vigas también hay una envolvente a lo largo de toda la viga.</p>
 </details>
 <details><summary>Descargar y guardar</summary>
-<p><b>Descargar</b> ofrece: imagen <b>PNG</b> de la estructura y los diagramas, <b>CSV</b> con los resultados (se abre en Excel) y <b>PDF / imprimir</b>.</p>
+<p><b>Descargar</b> ofrece: imagen <b>PNG</b> de la estructura y los diagramas, <b>CSV</b> con los resultados (se abre en Excel) y el <b>Informe completo (PDF / imprimir)</b>.</p>
+<p>El <b>informe</b> incluye los datos (apoyos o nudos, barras, cargas, sección y material), el esquema con reacciones, todos los diagramas, las tablas y los esfuerzos. En la ventana de impresión elegí «Guardar como PDF».</p>
 <p>Los datos se guardan solos en tu dispositivo: al volver a abrir la app, seguís donde dejaste.</p>
 </details>
 <details><summary>Instalar y usar sin conexión</summary>
@@ -153,7 +161,7 @@
 </details>
 <button data-close class="btn">Cerrar</button></dialog>
 <dialog id="d-ex"><h2>Ejemplos</h2><div id="ex-list"></div><button data-close class="btn">Cerrar</button></dialog>
-<dialog id="d-dl"><h2>Descargar</h2><div class="dl"><button data-x="png" class="btn p">Imagen PNG (viga y diagramas)</button><button data-x="csv" class="btn">Datos CSV</button><button data-x="print" class="btn">PDF / imprimir</button></div><button data-close class="btn">Cerrar</button></dialog>
+<dialog id="d-dl"><h2>Descargar</h2><div class="dl"><button data-x="png" class="btn p">Imagen PNG (viga y diagramas)</button><button data-x="csv" class="btn">Datos CSV</button><button data-x="print" class="btn">Informe completo (PDF / imprimir)</button></div><button data-close class="btn">Cerrar</button></dialog>
 <div id="toast" class="toast" hidden></div>
 <script src="js/engine.js"></script><script src="js/frame.js"></script><script src="js/stress.js"></script><script src="js/library.js"></script><script src="js/frame-ui.js"></script><script src="js/app.js"></script>
 </body>

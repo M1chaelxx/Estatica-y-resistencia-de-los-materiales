@@ -12,8 +12,8 @@ Todo se calcula solo, en cuanto los datos son válidos. Los campos con error se 
 
 1. En **Viga y apoyos** elegí un modelo (bi-apoyada, empotrada-libre, continua, Gerber…) o armá los apoyos a mano con **+ Agregar**: tipo y posición de cada uno (articulado, rodillo, empotrado, deslizante).
 2. Escribí la **longitud total L**. Las posiciones aceptan expresiones: `L/2`, `2L/3`, `L-1,5`. Podés usar coma o punto decimal.
-3. En **Cargas** agregá: puntual, distribuida (uniforme o variable), con ángulo, momento o torsión. Cada carga tiene su posición, magnitud y sentido (hacia abajo / arriba).
-4. Elegí la **sección transversal** (rectángulo, círculo, tubo, perfil I…), sus dimensiones, el módulo E y la tensión de fluencia σy.
+3. Podés **colocar las cargas tocando la viga**: en «Colocar cargas tocando la viga» elegí tipo (puntual, distribuida, momento, torsión), sentido y magnitud, y tocá la viga donde la quieras. En «Distribuida», tocá y arrastrá para marcar desde dónde hasta dónde (un toque simple la aplica en toda la viga). También podés agregarlas con los botones de **Cargas** (incluye «Con ángulo») y editar posición, magnitud y sentido de cada una.
+4. Elegí la **sección** (perfil normalizado o forma con sus dimensiones) y el **material** (lista o valores propios). Son opcionales: sin ellos se calculan igual las reacciones y los diagramas.
 5. Mirá los resultados en **Diagramas** y **Esfuerzos**.
 
 ## Pórtico: dibujar sobre el lienzo
@@ -22,13 +22,20 @@ En **Dibujar pórtico** se trabaja tocando el lienzo. Herramientas:
 - **● Nudo:** tocá el lienzo para colocar un nudo (se ajusta a la cuadrícula). Si tocás sobre una barra, la divide en ese punto.
 - **╱ Barra:** tocá un nudo (o un punto libre, o un punto de otra barra) y luego otro punto. Se crea la barra entre ambos. Si pasa por nudos existentes, se divide en tramos conectados.
 - **✥ Mover:** arrastrá un nudo para moverlo. Arrastrando el fondo se desplaza la vista. Tocá un nudo, una barra o una carga para editarla.
+- **▲ Apoyo:** elegí el tipo (empotrado, articulado, rodillo horizontal o vertical, o «Quitar») y tocá el nudo.
 - **↓ Carga:** elegí tipo (puntual, distribuida, momento), dirección y magnitud, y tocá un nudo o cualquier punto de una barra.
 - **🗑 Borrar:** tocá un nudo, una barra o una carga para eliminarla. Siempre se puede **Deshacer**.
 Controles del lienzo: **Cuadrícula** (paso del imán), **− / ＋** y rueda del mouse o pellizco con dos dedos (zoom), **Ajustar vista** (encuadra todo) y **↶ Deshacer**. El casillero **Dividir barras automáticamente** puede apagarse si no querés que las barras se partan solas.
 Cada barra muestra su **cota de longitud**, también en la vista previa pequeña del costado.
 Al tocar un elemento se abre su **tarjeta de edición**: en un nudo, sus coordenadas (podés medirlas respecto al origen o a un nudo vecino, por ejemplo «altura del piso»); en una barra, Δx, Δy y las rótulas al inicio o al final; en una carga, todos sus valores.
-Los **apoyos** se eligen en la tabla **Nudos y apoyos** (libre, empotrado, articulado, rodillo vertical u horizontal). La **Plantilla rápida** genera un pórtico de varios pisos y crujías de una vez (reemplaza el dibujo).
+El apoyo de un nudo también se cambia en su tarjeta de edición o en la tabla **Nudos y apoyos**. La **Plantilla rápida** genera un pórtico de varios pisos y crujías de una vez (reemplaza el dibujo).
 Toda la estructura usa la misma sección y el mismo material. Si el pórtico es inestable, las piezas sin apoyos se marcan en **rojo** y aparece un aviso con el motivo.
+
+## Sección, perfiles y material
+
+En la tarjeta **Sección transversal y material** podés elegir un **perfil normalizado** (IPE, HEB, tubos cuadrados, rectangulares y circulares, barras redondas, madera) o definir una forma con sus dimensiones. El **material** se elige de una lista (aceros, aluminios, titanio, hormigón, madera) o se escribe E y σy a mano.
+Los perfiles se cargan como sección idealizada (sin radios de acuerdo): sus propiedades quedan un 3–6 % por debajo del catálogo.
+**Sin definir:** podés dejar la sección y/o el material sin definir. La app calcula igual las **reacciones y los diagramas** (N, V, M, T); para la deformada y los esfuerzos hacen falta ambos. En pórticos sin material se desprecia la deformación axial.
 
 ## Unidades
 
@@ -49,7 +56,8 @@ Elegí el punto de la sección (fibra superior, eje neutro, fibra inferior) para
 
 ## Descargar y guardar
 
-**Descargar** ofrece: imagen **PNG** de la estructura y los diagramas, **CSV** con los resultados (se abre en Excel) y **PDF / imprimir**.
+**Descargar** ofrece: imagen **PNG** de la estructura y los diagramas, **CSV** con los resultados (se abre en Excel) y el **Informe completo (PDF / imprimir)**.
+El **informe** incluye los datos (apoyos o nudos, barras, cargas, sección y material), el esquema con reacciones, todos los diagramas, las tablas y los esfuerzos. En la ventana de impresión elegí «Guardar como PDF».
 Los datos se guardan solos en tu dispositivo: al volver a abrir la app, seguís donde dejaste.
 
 ## Instalar y usar sin conexión

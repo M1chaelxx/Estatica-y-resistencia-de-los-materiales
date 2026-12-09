@@ -119,7 +119,7 @@
   function geo(W, maxH, compact) {
     const ns = F.b.nodes.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y)); const xs = ns.map((n) => n.x), ys = ns.map((n) => n.y);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), Wm = Math.max(x1 - x0, 1e-9), Hm = Math.max(y1 - y0, 1e-9), mx = compact ? 56 : 86, mt = compact ? 46 : 74, mb = compact ? 48 : 88;
-    let s = (W - 2 * mx) / Wm; if (Hm > 1e-8) s = Math.min(s, (maxH || (window.innerWidth >= 900 ? Math.round(Math.min(Math.max(window.innerHeight - 420, 400), 800)) : 520)) / Hm); s = Math.min(s, 1e9);
+    let s = (W - 2 * mx) / Wm; if (Hm > 1e-8) s = Math.min(s, (maxH || (document.body.classList.contains('printing') ? 340 : window.innerWidth >= 900 ? Math.round(Math.min(Math.max(window.innerHeight - 420, 400), 800)) : 520)) / Hm); s = Math.min(s, 1e9);
     const Hpx = Math.max(Hm * s, 1) + mt + mb;
     return { W, s, mx, mt, mb, x0, y0, Hpx, Wm, Hm, P: (x, y) => [mx + (x - x0) * s + (W - 2 * mx - Wm * s) / 2, mt + (Hm * s) - (y - y0) * s] };
   }
@@ -588,6 +588,21 @@
     }
     sync();
   }
+  function report() {
+    const fr = A.st().fr, U = A.U(), e = A.esc, nn = (id) => 'N' + (fr.nodes.findIndex((q) => q.id === id) + 1), bb = (id) => 'B' + (fr.members.findIndex((q) => q.id === id) + 1), q4 = { dr: '↘', dl: '↙', ur: '↗', ul: '↖' }, dr = { down: '↓', up: '↑', right: '→', left: '←', pp: '⟂+', pn: '⟂−' };
+    const nodes = fr.nodes.map((n, i) => [`N${i + 1}`, e(n.x), e(n.y), SUP[n.sup || '']]);
+    const members = fr.members.map((m, i) => { const mm = F && F.b.mem.find((z) => z.id === m.id); return [`B${i + 1}`, `${nn(m.a)} → ${nn(m.b)}`, mm ? `${A.fmt(mm.L, 3)} ${U.L}` : '—', [m.hA ? 'inicio' : '', m.hB ? 'final' : ''].filter(Boolean).join(' y ') || '—']; });
+    const loads = fr.loads.map((l) => {
+      let t = '';
+      if (l.k === 'nf') t = `en ${nn(l.node)} · F = ${e(l.F)} ${U.F} · ${e(l.a)}° ${q4[l.quad] || ''}`;
+      else if (l.k === 'nm') t = `en ${nn(l.node)} · M = ${e(l.M)} ${U.M} · ${l.s === 'ccw' ? '↺ antihorario' : '↻ horario'}`;
+      else if (l.k === 'mp') t = `en ${bb(l.mem)} a ${e(l.x)} ${U.L} del inicio · F = ${e(l.F)} ${U.F} · ${e(l.a)}° ${q4[l.quad] || ''}`;
+      else if (l.k === 'md') t = `en ${bb(l.mem)} de ${e(l.x1)} a ${e(l.x2)} ${U.L} · q = ${e(l.q1)}${l.lin ? ' → ' + e(l.q2) : ''} ${U.Q} · ${dr[l.dir] || ''}`;
+      else t = `en ${bb(l.mem)} a ${e(l.x)} ${U.L} del inicio · M = ${e(l.M)} ${U.M} · ${l.s === 'ccw' ? '↺ antihorario' : '↻ horario'}`;
+      return [loadName(l), t];
+    });
+    return { nodes, members, loads };
+  }
   /* ── conversión de unidades y ejemplos ── */
   function convert(o, n, fF, fL) { const fr = A.st().fr, cvf = A.cv; if (!fr) return; cv.init = false; cv.step = ''; fr.nodes.forEach((q) => { q.x = cvf(q.x, fL); q.y = cvf(q.y, fL); }); const g = fr.gen; g.w = cvf(g.w, fL); g.h = cvf(g.h, fL);
     fr.loads.forEach((l) => { for (const k of ['x', 'x1', 'x2']) if (k in l) l[k] = cvf(l[k], fL); for (const k of ['F']) if (k in l) l[k] = cvf(l[k], fF); for (const k of ['q1', 'q2']) if (k in l) l[k] = cvf(l[k], fF / fL); if ('M' in l) l.M = cvf(l.M, fF * fL); }); }
@@ -600,5 +615,5 @@
       ['Pórtico articulado en la base', 'Bases articuladas: mayor momento en la viga', mk({ base: 'pin' }, (fr) => [{ id: A.uid(), k: 'md', mem: beam(fr, 0).id, x1: '0', x2: 'L', q1: '15', q2: '15', lin: false, dir: 'down' }])],
     ];
   }
-  window.FrameUI = { csvRows, init, compute, forms, views, applyCursor, defaults, examples, convert, setMode, get result() { return F; }, KIND };
+  window.FrameUI = { csvRows, report, init, compute, forms, views, applyCursor, defaults, examples, convert, setMode, get result() { return F; }, KIND };
 })();

@@ -277,6 +277,31 @@
     $('#bd-tools').addEventListener('input', (e) => { if (e.target.id === 'bd-mag') BD.mag = e.target.value; });
     $('#bd-tools').addEventListener('change', (e) => { if (e.target.id === 'bd-step') BD.step = e.target.value; });
   }
+  /* ── informe completo (PDF / imprimir) ── */
+  const rtab = (head, rows) => `<table class="rt"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  function loadText(l) {
+    const q = { dr: '↘', dl: '↙', ur: '↗', ul: '↖' }, e = esc, d = l.dir === 'up' ? '↑ hacia arriba' : '↓ hacia abajo';
+    if (l.k === 'point') return `Puntual · x = ${e(l.x)} ${U.L} · P = ${e(l.P)} ${U.F} · ${d}`;
+    if (l.k === 'ang') return `Con ángulo · x = ${e(l.x)} ${U.L} · F = ${e(l.F)} ${U.F} · ${e(l.a)}° ${q[l.quad] || ''}`;
+    if (l.k === 'dist') return `Distribuida · de ${e(l.x1)} a ${e(l.x2)} ${U.L} · q = ${e(l.q1)}${l.lin ? ' → ' + e(l.q2) : ''} ${U.Q} · ${d}`;
+    if (l.k === 'mom') return `Momento · x = ${e(l.x)} ${U.L} · M = ${e(l.M)} ${U.M} · ${l.s === 'ccw' ? '↺ antihorario' : '↻ horario'}`;
+    return `Torsión · x = ${e(l.x)} ${U.L} · T = ${e(l.T)} ${U.M} · ${l.s === '-' ? 'sentido −' : 'sentido +'}`;
+  }
+  function reportHead() {
+    const isF = st.mode === 'frame', FR = isF ? FrameUI.report() : null, date = new Date().toLocaleString('es', { dateStyle: 'long', timeStyle: 'short' });
+    let h = `<h1>ResMat · Informe de cálculo</h1><p class="rmeta">${isF ? 'Pórtico plano' : 'Viga'} · ${esc(date)}<br>Unidades — fuerza: ${U.F} · longitud: ${U.L} · dimensiones de sección: ${U.sl} · esfuerzos: ${U.S}</p><h2>1. Datos</h2>`;
+    if (!isF) h += `<p><b>Longitud total L</b> = ${esc(st.L)} ${U.L}</p><h3>Apoyos</h3>${rtab(['#', 'Tipo', 'Posición x'], st.sup.map((q, i) => [i + 1, STYPES[q.type] || q.type, `${esc(q.x)} ${U.L}`]))}<h3>Cargas</h3>${st.loads.length ? rtab(['#', 'Carga'], st.loads.map((l, i) => [i + 1, loadText(l)])) : '<p>Sin cargas.</p>'}`;
+    else h += `<h3>Nudos y apoyos</h3>${rtab(['Nudo', `x [${U.L}]`, `y [${U.L}]`, 'Apoyo'], FR.nodes)}<h3>Barras</h3>${rtab(['Barra', 'Nudos', 'Longitud', 'Rótulas'], FR.members)}<h3>Cargas</h3>${FR.loads.length ? rtab(['Carga', 'Detalle'], FR.loads) : '<p>Sin cargas.</p>'}`;
+    const sp = isF ? FrameUI.result.b.sp : D.b.sp, prof = st.prof && st.prof !== 'custom' && st.prof !== 'none' ? st.prof : '', mat = ResLib.material(st.matId);
+    h += '<h3>Sección y material</h3>';
+    if (!sp) h += '<p>Sección sin definir: se calculan reacciones y diagramas (sin deformada ni esfuerzos).</p>';
+    else h += `<p><b>${esc(prof || S.SECTIONS[st.sec.type].name)}</b> — ${S.SECTIONS[st.sec.type].dims.map(([k, lab]) => `${lab} = ${esc(st.sec.d[k])} ${U.sl}`).join(' · ')}</p><div class="props">${$('#secprops').innerHTML}</div>`;
+    h += String(st.E).trim() ? `<p><b>Material:</b> ${esc(mat ? mat.name : 'Personalizado')} · E = ${esc(st.E)} ${U.S}${String(st.sy).trim() ? ` · σy = ${esc(st.sy)} ${U.S}` : ''}</p>` : '<p><b>Material:</b> sin definir.</p>';
+    return h + '<h2>2. Resultados</h2>';
+  }
+  let printing = false;
+  window.addEventListener('beforeprint', () => { if (printing) return; printing = true; $('#report-head').innerHTML = reportHead(); document.body.classList.add('printing'); renderViews(); });
+  window.addEventListener('afterprint', () => { printing = false; document.body.classList.remove('printing'); $('#report-head').innerHTML = ''; renderViews(); });
   function renderViews() { if (st.mode === 'frame') FrameUI.views(); else { renderPrev(); renderBeamDraw(); renderDiag(); renderStress(); } }
   function renderAll() { marks(); props(); renderPrev(); renderBeamDraw(); renderDiag(); renderStress(); }
   function props(sp) {
