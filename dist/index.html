@@ -33,6 +33,7 @@
   <section id="p-data" class="panel on">
     <div class="card sticky"><div id="prev"></div></div>
     <div id="beam-data">
+    <div class="card" id="bd-card" style="grid-column:1 / -1"><h2>Colocar cargas tocando la viga</h2><div id="bd-tools"></div><div id="bd-sk"></div><p class="hint">Elija el tipo, el sentido y la magnitud; toque la viga donde quiera la carga. En «Distribuida», toque y arrastre sobre la viga para marcar desde dónde hasta dónde (un toque simple la aplica en toda la viga). Después puede ajustar los valores en la lista de cargas.</p></div>
     <div class="card"><h2>Viga y apoyos</h2>
       <div id="presets" class="presets"></div>
       <label class="f">Longitud total L <span class="u" id="t-L">m</span><input id="in-L" inputmode="decimal" autocomplete="off"></label>
@@ -49,8 +50,8 @@
     </div>
     <div id="frame-data" hidden>
       <div class="card"><h2>Dibujar pórtico</h2>
-        <div class="tools" id="fr-tools"><button data-ftool="node" aria-pressed="true">● Nudo</button><button data-ftool="bar" aria-pressed="false">╱ Barra</button><button data-ftool="move" aria-pressed="false">✥ Mover</button><button data-ftool="load" aria-pressed="false">↓ Carga</button><button data-ftool="del" aria-pressed="false">🗑 Borrar</button></div>
-        <div id="fr-ltools" class="ltools" hidden></div>
+        <div class="tools" id="fr-tools"><button data-ftool="node" aria-pressed="true">● Nudo</button><button data-ftool="bar" aria-pressed="false">╱ Barra</button><button data-ftool="move" aria-pressed="false">✥ Mover</button><button data-ftool="sup" aria-pressed="false">▲ Apoyo</button><button data-ftool="load" aria-pressed="false">↓ Carga</button><button data-ftool="del" aria-pressed="false">🗑 Borrar</button></div>
+        <div id="fr-stools" class="ltools" hidden></div><div id="fr-ltools" class="ltools" hidden></div>
         <div class="cvbar" id="fr-cvbar"><label class="f">Cuadrícula<select id="fr-step"></select></label><button data-fz="out" aria-label="Alejar">−</button><button data-fz="in" aria-label="Acercar">＋</button><button data-fz="fit">Ajustar vista</button><button data-fz="undo">↶ Deshacer</button></div>
         <label class="chk"><input type="checkbox" id="fr-auto" checked> Dividir barras automáticamente al poner un nudo sobre ellas</label>
         <div id="fr-cv"></div><p class="hint" id="fr-hint"></p><p class="hint warn" id="fr-warn" hidden></p><div id="fr-edit"></div></div>
@@ -61,8 +62,11 @@
     </div>
     <div class="card"><h2>Unidades</h2><div class="grid2"><label class="f">Fuerza<select id="u-F"></select></label><label class="f">Longitud de la viga<select id="u-L"></select></label><label class="f">Dimensiones de la sección<select id="u-sl"></select></label><label class="f">Esfuerzos y módulo E<select id="u-S"></select></label></div><p class="hint">Al cambiar de unidades, los valores numéricos ya escritos se convierten automáticamente.</p></div>
     <div class="card"><h2>Sección transversal y material</h2>
+      <label class="f">Perfil normalizado<select id="sec-prof"></select></label>
+      <p class="hint">Los perfiles se cargan como sección idealizada (sin radios de acuerdo): las propiedades quedan un 3–6 % por debajo del catálogo. También puede dejar la sección sin definir: se calculan reacciones y diagramas.</p>
       <label class="f">Forma de la sección<select id="sec-type"></select></label>
       <div id="sec-dims" class="grid2"></div>
+      <label class="f">Material<select id="mat-sel"></select></label>
       <div class="grid2">
         <label class="f">Módulo de elasticidad E <span class="u" id="t-E">MPa</span><input id="in-E" inputmode="decimal"></label>
         <label class="f">Esfuerzo de fluencia σy <span class="u" id="t-sy">MPa</span><input id="in-sy" inputmode="decimal"></label>
@@ -151,6 +155,6 @@
 <dialog id="d-ex"><h2>Ejemplos</h2><div id="ex-list"></div><button data-close class="btn">Cerrar</button></dialog>
 <dialog id="d-dl"><h2>Descargar</h2><div class="dl"><button data-x="png" class="btn p">Imagen PNG (viga y diagramas)</button><button data-x="csv" class="btn">Datos CSV</button><button data-x="print" class="btn">PDF / imprimir</button></div><button data-close class="btn">Cerrar</button></dialog>
 <div id="toast" class="toast" hidden></div>
-<script src="js/engine.js"></script><script src="js/frame.js"></script><script src="js/stress.js"></script><script src="js/frame-ui.js"></script><script src="js/app.js"></script>
+<script src="js/engine.js"></script><script src="js/frame.js"></script><script src="js/stress.js"></script><script src="js/library.js"></script><script src="js/frame-ui.js"></script><script src="js/app.js"></script>
 </body>
 </html>

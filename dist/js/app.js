@@ -53,7 +53,7 @@
   const pre = (id) => PRESETS.find((p) => p.id === id) || PRESETS[0];
   const NEW = { point: () => ({ k: 'point', x: 'L/2', P: '10', dir: 'down' }), dist: () => ({ k: 'dist', x1: '0', x2: 'L', q1: '5', q2: '5', lin: false, dir: 'down' }), ang: () => ({ k: 'ang', x: 'L/2', F: '10', a: '30', quad: 'dr' }), mom: () => ({ k: 'mom', x: 'L/2', M: '10', s: 'cw' }), tor: () => ({ k: 'tor', x: 'L/2', T: '10', s: '+' }) };
   const presetSup = (id) => pre(id).sup.map(([type, x]) => ({ id: uid(), type, x }));
-  const base = () => ({ mode: 'beam', pre: 'simple', sup: presetSup('simple'), units: dunits(), L: '6', tors: true, loads: [], sec: { type: 'rect', d: { b: '100', h: '200' } }, E: '200000', sy: '250' });
+  const base = () => ({ mode: 'beam', pre: 'simple', sup: presetSup('simple'), units: dunits(), L: '6', tors: true, loads: [], sec: { type: 'rect', d: { b: '100', h: '200' } }, E: '200000', sy: '250', prof: 'custom', matId: 'a36' });
   const mkLoads = (a) => a.map((l) => Object.assign(NEW[l.k](), l));
   const EXAMPLES = [
     ['Bi-apoyada con carga puntual central', 'P = 20 kN en el centro, sección 100×200 mm', () => Object.assign(base(), { loads: mkLoads([{ k: 'point', P: '20' }]) })],
@@ -96,17 +96,20 @@
       void e0;
     }
     // sección y material
-    const dims = {}; let sp = null; const T = S.SECTIONS[st.sec.type];
-    T.dims.forEach(([k]) => { dims[k] = expr(st.sec.d[k], L) * U.fsl; if (!(dims[k] > 0)) flag('sec', k, 'Valor > 0.'); });
-    if (!issues.sec) { sp = S.props(st.sec.type, dims); if (sp.error) { flag('sec', T.dims[0][0], sp.error); sp = null; } }
-    const Em = expr(st.E, L), sy = expr(st.sy, L); if (!(Em > 0)) flag('mat', 'E', 'E > 0'); if (!(sy >= 0)) flag('mat', 'sy', 'Valor ≥ 0');
+    const dims = {}; let sp = null; const T = S.SECTIONS[st.sec.type], blank = (v) => !String(v == null ? '' : v).trim();
+    if (!T.dims.every(([k]) => blank(st.sec.d[k]))) {
+      T.dims.forEach(([k]) => { dims[k] = expr(st.sec.d[k], L) * U.fsl; if (!(dims[k] > 0)) flag('sec', k, 'Valor > 0.'); });
+      if (!issues.sec) { sp = S.props(st.sec.type, dims); if (sp.error) { flag('sec', T.dims[0][0], sp.error); sp = null; } }
+    }
+    const Em = blank(st.E) ? NaN : expr(st.E, L), sy = blank(st.sy) ? 0 : expr(st.sy, L); if (!blank(st.E) && !(Em > 0)) flag('mat', 'E', 'E > 0'); if (!(sy >= 0)) flag('mat', 'sy', 'Valor ≥ 0');
     return { ok, L, model, draw, sups, issues, sp, E: Em / U.fS, sy: sy / U.fS, syU: sy };
   }
   function compute() {
     if (st.mode === 'frame') { FrameUI.compute(); return; }
     const b = build(); let res = null, err = null, defl = null, env = null, sres = null;
     if (b.ok) { try { res = E.solve(b.model); } catch (e) { err = e instanceof E.BeamError ? e : new Error('Error inesperado al calcular.'); if (!(e instanceof E.BeamError)) console.error(e); } }
-    if (res && b.sp && b.E > 0) { defl = E.deflection(res, b.model.supports, b.E * b.sp.I * 1e-9 / (U.fF * U.fL * U.fL));
+    if (res && b.sp && b.E > 0) defl = E.deflection(res, b.model.supports, b.E * b.sp.I * 1e-9 / (U.fF * U.fL * U.fL));
+    if (res && b.sp) {
       const sc = (d, k) => ({ at: (x, sd) => d.at(x, sd) * k }), kF = U.fF, kM = U.fF * U.fL; sres = { L: res.L, breakpoints: res.breakpoints, diagrams: { V: sc(res.diagrams.V, kF), M: sc(res.diagrams.M, kM), N: sc(res.diagrams.N, kF), T: sc(res.diagrams.T, kM) } };
       env = S.envelope(b.sp, sres, b.sy > 0 ? b.sy : 0); for (const k of ['sT', 'sC', 'tV', 'tT', 'vm', 'tresca', 'sB']) env[k] = Object.assign({}, env[k], { v: env[k].v * U.fS }); }
     D = { b, res, err, defl, env, sres };
@@ -212,9 +215,12 @@
     $('#t-L').textContent = U.L; $('#t-E').textContent = U.S; $('#t-sy').textContent = U.S;
     $('#in-L').value = st.L; $('#tors').checked = !!st.tors;
     $('#loads').innerHTML = st.loads.map(loadCard).join(''); $('#noload').hidden = st.loads.length > 0;
+    renderBeamTools();
     $('#sec-type').innerHTML = Object.entries(S.SECTIONS).map(([k, v]) => `<option value="${k}"${st.sec.type === k ? ' selected' : ''}>${v.name}</option>`).join('');
     $('#sec-dims').innerHTML = S.SECTIONS[st.sec.type].dims.map(([k, lab]) => fld('sec', k, lab, st.sec.d[k] != null ? st.sec.d[k] : '', U.sl)).join('');
     $('#in-E').value = st.E; $('#in-sy').value = st.sy;
+    $('#sec-prof').innerHTML = '<option value="custom">Personalizado (escribir dimensiones)</option><option value="none">Sin definir</option>' + ResLib.PROFILES.map((g) => `<optgroup label="${g.name}">${g.items.map((p) => `<option value="${p.id}">${p.name}</option>`).join('')}</optgroup>`).join(''); $('#sec-prof').value = st.prof || 'custom';
+    $('#mat-sel').innerHTML = '<option value="custom">Personalizado (escribir E y σy)</option><option value="none">Sin definir (solo reacciones y diagramas)</option>' + ResLib.MATERIALS.map((m) => `<option value="${m.id}">${m.name}</option>`).join(''); $('#mat-sel').value = st.matId || 'custom';
     if (st.mode === 'frame') FrameUI.forms();
   }
   function marks() {
@@ -226,8 +232,53 @@
   /* ── resultados ── */
   const unitOf = (k) => (k === 'V' || k === 'N' ? U.F : U.M), NAMES = { V: ['Fuerza cortante', 'var(--cv)'], M: ['Momento flector', 'var(--cm)'], N: ['Fuerza normal', 'var(--cn)'], T: ['Momento torsor', 'var(--ct)'] };
   const vis = (el) => el.clientWidth > 0;
-  function renderViews() { if (st.mode === 'frame') FrameUI.views(); else { renderPrev(); renderDiag(); renderStress(); } }
-  function renderAll() { marks(); props(); renderPrev(); renderDiag(); renderStress(); }
+  /* ── colocar cargas tocando la viga ── */
+  const BD = { type: 'p', dir: 'down', mag: '10', step: '' }, BKIND = { p: 'point', d: 'dist', m: 'mom', t: 'tor' }, BNAME = { p: 'Carga puntual', d: 'Carga distribuida', m: 'Momento', t: 'Torsión' };
+  const BSTEPS = { m: ['0', '0.1', '0.25', '0.5', '1'], cm: ['0', '5', '10', '25', '50', '100'], mm: ['0', '50', '100', '250', '500'], ft: ['0', '0.5', '1', '2'], in: ['0', '2', '6', '12'] }, BSTEP0 = { m: '0.5', cm: '50', mm: '250', ft: '1', in: '6' };
+  const bdDirs = () => (BD.type === 'm' ? [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']] : BD.type === 't' ? [['+', 'Torsión +'], ['-', 'Torsión −']] : [['down', '↓ Hacia abajo'], ['up', '↑ Hacia arriba']]);
+  function renderBeamTools() {
+    const el = $('#bd-tools'); if (!el) return; const dirs = bdDirs(); if (!dirs.some((q) => q[0] === BD.dir)) BD.dir = dirs[0][0];
+    const list = BSTEPS[U.L] || BSTEPS.m; if (!list.includes(BD.step)) BD.step = BSTEP0[U.L] || '0.5';
+    const sg = (att, l, c0) => `<div class="seg">${l.map(([v, t]) => `<button type="button" role="radio" ${att}="${v}" aria-checked="${c0 === v}">${t}</button>`).join('')}</div>`, un = BD.type === 'p' ? U.F : BD.type === 'd' ? U.Q : U.M;
+    el.innerHTML = `${sg('data-bt', [['p', 'Puntual'], ['d', 'Distribuida'], ['m', 'Momento'], ['t', 'Torsión']], BD.type)}${sg('data-bd', dirs, BD.dir)}<div class="grid2"><label class="f">Magnitud<span class="u">${un}</span><input id="bd-mag" inputmode="decimal" autocomplete="off" value="${esc(BD.mag)}"></label><label class="f">Ajuste a la cuadrícula<select id="bd-step">${list.map((v) => `<option value="${v}"${v === BD.step ? ' selected' : ''}>${v === '0' ? 'Sin ajuste' : v.replace('.', ',') + ' ' + U.L}</option>`).join('')}</select></label></div>`;
+  }
+  function renderBeamDraw() {
+    const box = $('#bd-sk'); if (!box || st.mode !== 'beam') return; const W = Math.floor(box.clientWidth); if (W < 120) return;
+    if (!D.b.ok || !D.b.sups.length) { box.innerHTML = '<p class="hint" style="padding:10px">Ingrese una longitud válida para dibujar la viga.</p>'; return; }
+    const s = sketch(Math.max(W, 280), false), H = +/viewBox="0 0 \d+ (\d+)"/.exec(s)[1];
+    box.innerHTML = s.replace('</svg>', `<g id="bd-ov" visibility="hidden" pointer-events="none"><rect id="bd-r" y="0" height="${H}" style="fill:var(--brand);fill-opacity:.12"/><line id="bd-l" y1="0" y2="${H}" style="stroke:var(--brand);stroke-width:1.6;stroke-dasharray:4 3"/><text id="bd-t" y="12" style="font:700 11px system-ui;fill:var(--brand);paint-order:stroke;stroke:var(--sf);stroke-width:3px"></text></g></svg>`);
+  }
+  function bdX(e) {
+    const s = $('#bd-sk svg'); if (!s || !D.b.ok) return null; const r = s.getBoundingClientRect(), W = +s.dataset.w, L = D.b.L, px = (e.clientX - r.left) * (W / (r.width || W)), x0 = clamp((px - ML) / (W - ML - MR) * L, 0, L), step = +BD.step;
+    let x = step > 0 ? Math.round(x0 / step) * step : Math.round(x0 * 1000) / 1000; if (step > 0) { if (L - x0 < step / 2) x = L; if (x0 < step / 2) x = 0; } x = clamp(x, 0, L);
+    return { x, px: ML + x / L * (W - ML - MR), W, ML, pw: W - ML - MR };
+  }
+  function bdShow(q, a) {
+    const ov = $('#bd-ov'); if (!ov) return; ov.setAttribute('visibility', 'visible'); const l = $('#bd-l', ov), r = $('#bd-r', ov), t = $('#bd-t', ov), x1 = a ? q.ML + a.x1 / D.b.L * q.pw : q.px, x2 = q.px;
+    l.setAttribute('x1', q.px); l.setAttribute('x2', q.px); if (a && BD.type === 'd') { r.setAttribute('x', Math.min(x1, x2)); r.setAttribute('width', Math.abs(x2 - x1)); r.setAttribute('visibility', 'visible'); } else r.setAttribute('visibility', 'hidden');
+    t.textContent = a && BD.type === 'd' ? `${fmt(Math.min(a.x1, q.x), 3)} → ${fmt(Math.max(a.x1, q.x), 3)} ${U.L}` : `x = ${fmt(q.x, 3)} ${U.L}`; t.setAttribute('x', Math.min(q.px + 6, q.W - 130));
+  }
+  function bdPlace(a, b) {
+    const L = D.b.L, ex = (v) => (Math.abs(v - L) < 1e-9 * L ? 'L' : String(+v.toPrecision(10))), mag = String(BD.mag || '10'), snap = JSON.stringify(st); let l;
+    if (BD.type === 'p') l = { k: 'point', x: ex(a), P: mag, dir: BD.dir };
+    else if (BD.type === 'm') l = { k: 'mom', x: ex(a), M: mag, s: BD.dir };
+    else if (BD.type === 't') l = { k: 'tor', x: ex(a), T: mag, s: BD.dir };
+    else { let x1 = Math.min(a, b), x2 = Math.max(a, b); if (x2 - x1 < 1e-9 * L) { x1 = 0; x2 = L; } l = { k: 'dist', x1: ex(x1), x2: ex(x2), q1: mag, q2: mag, lin: false, dir: BD.dir }; }
+    l.id = uid(); st.loads.push(l); renderForms(); compute();
+    toast(`${BNAME[BD.type]} agregada${l.k === 'dist' ? ` de ${l.x1} a ${l.x2}` : ` en x = ${l.x}`}`, { l: 'Deshacer', f: () => { st = JSON.parse(snap); renderForms(); compute(); } });
+  }
+  function initBeamDraw() {
+    const box = $('#bd-sk'); let drag = null;
+    box.addEventListener('pointerdown', (e) => { const q = bdX(e); if (!q) return; try { box.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } drag = { x1: q.x }; bdShow(q, drag); });
+    box.addEventListener('pointermove', (e) => { const q = bdX(e); if (q) bdShow(q, drag); });
+    box.addEventListener('pointerup', (e) => { if (!drag) return; const q = bdX(e), a = drag.x1; drag = null; if (q) bdPlace(a, q.x); const ov = $('#bd-ov'); if (ov) ov.setAttribute('visibility', 'hidden'); });
+    const off = () => { drag = null; const ov = $('#bd-ov'); if (ov) ov.setAttribute('visibility', 'hidden'); }; box.addEventListener('pointercancel', off); box.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !drag) off(); });
+    $('#bd-tools').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.bt) { BD.type = b.dataset.bt; renderBeamTools(); } else if (b.dataset.bd) { BD.dir = b.dataset.bd; renderBeamTools(); } });
+    $('#bd-tools').addEventListener('input', (e) => { if (e.target.id === 'bd-mag') BD.mag = e.target.value; });
+    $('#bd-tools').addEventListener('change', (e) => { if (e.target.id === 'bd-step') BD.step = e.target.value; });
+  }
+  function renderViews() { if (st.mode === 'frame') FrameUI.views(); else { renderPrev(); renderBeamDraw(); renderDiag(); renderStress(); } }
+  function renderAll() { marks(); props(); renderPrev(); renderBeamDraw(); renderDiag(); renderStress(); }
   function props(sp) {
     const p = sp !== undefined ? sp : D.b.sp, el = $('#secprops'); if (!p) { el.innerHTML = '<p class="hint">Complete las dimensiones para ver las propiedades.</p>'; return; }
     const it = (n, v, u) => `<div>${n}<b>${v} <small>${u}</small></b></div>`;
@@ -325,8 +376,8 @@
     $('#add-sup').onclick = () => { st.sup.push({ id: uid(), type: 'roller', x: 'L/2' }); st.pre = 'custom'; renderForms(); compute(); };
     $('#adds').onclick = (e) => { const b = e.target.closest('[data-add]'); if (!b) return; const l = NEW[b.dataset.add](); l.id = uid(); st.loads.push(l); renderForms(); compute(); };
     $('#loads').onclick = (e) => { const d = e.target.closest('[data-del]'); if (d) { const snap = JSON.stringify(st); st.loads = st.loads.filter((l) => l.id !== d.dataset.del); renderForms(); compute(); toast('Carga eliminada', { l: 'Deshacer', f: () => { st = JSON.parse(snap); renderForms(); compute(); } }); return; } const s = e.target.closest('.seg button'); if (!s) return; const l = st.loads.find((q) => q.id === s.dataset.id); if (!l) return; l[s.dataset.k] = s.dataset.v === 'true' ? true : s.dataset.v === 'false' ? false : s.dataset.v; renderForms(); compute(); };
-    document.addEventListener('input', (e) => { const t = e.target; if (t.id === 'in-L') { st.L = t.value; later(); } else if (t.id === 'in-E') { st.E = t.value; later(); } else if (t.id === 'in-sy') { st.sy = t.value; later(); } else if (t.id === 'st-r') { cur.x = +t.value; cur.user = true; applyCursor(); renderStress(); } else if (t.id === 'st-x') { const v = expr(t.value, D.b.L); if (Number.isFinite(v)) { cur.x = clamp(v, 0, D.b.L); cur.user = true; applyCursor(); const r = $('#st-r'); if (r) r.value = cur.x; } } else if (t.dataset && t.dataset.id) { if (t.dataset.id === 'sec') st.sec.d[t.dataset.k] = t.value; else { const l = st.loads.find((q) => q.id === t.dataset.id) || st.sup.find((q) => q.id === t.dataset.id); if (l) { l[t.dataset.k] = t.value; if (st.sup.includes(l)) st.pre = 'custom'; } } later(); } });
-    document.addEventListener('change', (e) => { const t = e.target; if (t.id.startsWith('u-')) { const o = Object.assign({}, st.units); st.units[t.id.slice(2)] = t.value; convert(o, st.units); setU(); renderForms(); compute(); } else if (t.dataset.sid) { const q = st.sup.find((z) => z.id === t.dataset.sid); if (q) { q.type = t.value; st.pre = 'custom'; renderForms(); compute(); } } else if (t.id === 'tors') { st.tors = t.checked; compute(); } else if (t.id === 'sec-type') { st.sec.type = t.value; const d = {}; S.SECTIONS[t.value].dims.forEach(([k, , v]) => { d[k] = String(v); }); st.sec.d = d; renderForms(); compute(); } else if (t.id === 'st-x') { renderStress(); } });
+    document.addEventListener('input', (e) => { const t = e.target; if (t.id === 'in-L') { st.L = t.value; later(); } else if (t.id === 'in-E') { st.E = t.value; st.matId = 'custom'; later(); } else if (t.id === 'in-sy') { st.sy = t.value; st.matId = 'custom'; later(); } else if (t.id === 'st-r') { cur.x = +t.value; cur.user = true; applyCursor(); renderStress(); } else if (t.id === 'st-x') { const v = expr(t.value, D.b.L); if (Number.isFinite(v)) { cur.x = clamp(v, 0, D.b.L); cur.user = true; applyCursor(); const r = $('#st-r'); if (r) r.value = cur.x; } } else if (t.dataset && t.dataset.id) { if (t.dataset.id === 'sec') { st.sec.d[t.dataset.k] = t.value; st.prof = 'custom'; } else { const l = st.loads.find((q) => q.id === t.dataset.id) || st.sup.find((q) => q.id === t.dataset.id); if (l) { l[t.dataset.k] = t.value; if (st.sup.includes(l)) st.pre = 'custom'; } } later(); } });
+    document.addEventListener('change', (e) => { const t = e.target; if (t.id.startsWith('u-')) { const o = Object.assign({}, st.units); st.units[t.id.slice(2)] = t.value; convert(o, st.units); setU(); renderForms(); compute(); } else if (t.dataset.sid) { const q = st.sup.find((z) => z.id === t.dataset.sid); if (q) { q.type = t.value; st.pre = 'custom'; renderForms(); compute(); } } else if (t.id === 'tors') { st.tors = t.checked; compute(); } else if (t.id === 'sec-prof') { const v = t.value; st.prof = v; if (v === 'none') { Object.keys(st.sec.d).forEach((k) => { st.sec.d[k] = ''; }); } else if (v !== 'custom') { const p = ResLib.profile(v); if (p) st.sec = { type: p.type, d: Object.fromEntries(Object.entries(p.dims).map(([k, mm]) => [k, String(+(mm / USL[st.units.sl]).toPrecision(6))])) }; } renderForms(); compute(); } else if (t.id === 'mat-sel') { const v = t.value; st.matId = v; if (v === 'none') { st.E = ''; st.sy = ''; } else if (v !== 'custom') { const m = ResLib.material(v); if (m) { st.E = String(+(m.E * US[st.units.S]).toPrecision(8)); st.sy = String(+(m.sy * US[st.units.S]).toPrecision(8)); } } renderForms(); compute(); } else if (t.id === 'sec-type') { st.prof = 'custom'; st.sec.type = t.value; const d = {}; S.SECTIONS[t.value].dims.forEach(([k, , v]) => { d[k] = String(v); }); st.sec.d = d; renderForms(); compute(); } else if (t.id === 'st-x') { renderStress(); } });
     $('#p-stress').onclick = (e) => { const b = e.target.closest('[data-pt]'); if (b) { cur.pt = b.dataset.pt; renderStress(); } };
     document.addEventListener('focusin', (e) => { if (e.target.matches('input[data-id],#in-L,#in-E,#in-sy')) setTimeout(() => { try { e.target.select(); } catch (er) { /* noop */ } }, 0); });
     let drag = null; const mv = (s, e) => { if (!D.res) return; const r = s.getBoundingClientRect(), k = +s.dataset.w / r.width, w = +s.dataset.w, ml = +s.dataset.ml, pw = w - ml - s.dataset.mr; let x = clamp(((e.clientX - r.left) * k - ml) / pw * D.res.L, 0, D.res.L); for (const q of D.res.breakpoints) if (Math.abs((q - x) / D.res.L * pw) <= 7) { x = q; break; } cur.x = x; cur.user = true; applyCursor(); };
@@ -341,6 +392,7 @@
     $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) d.close(); else { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } }));
     $('#b-reset').onclick = () => { const snap = JSON.stringify(st), un = st.units, fl = st.flip, md = st.mode; st = base(); st.units = un; st.flip = fl; st.mode = md; st.fr = FrameUI.defaults(); if (md === 'frame') st.fr.loads = []; cur.user = false; renderForms(); compute(); toast('Datos limpiados', { l: 'Deshacer', f: () => { st = JSON.parse(snap); st.loads.forEach((l) => { if (!l.id) l.id = uid(); }); renderForms(); compute(); } }); };
     if ('ResizeObserver' in window) { let lw = 0; new ResizeObserver(() => { const w = $('#sk').clientWidth + $('#prev').clientWidth + (($('#fr-sk') || {}).clientWidth || 0); if (w && w !== lw) { lw = w; renderViews(); } }).observe(document.body); }
+    initBeamDraw();
     FrameUI.init({ $, $$, esc, fmt, fx, uid, expr, cv, support, mohr, props, build, save, toast, U: () => U, st: () => st, setState: (o) => { st = o; if (!st.flip) st.flip = {}; setU(); }, renderForms, compute });
     if (!st.fr) st.fr = FrameUI.defaults();
     renderForms(); FrameUI.setMode(st.mode);

@@ -69,8 +69,8 @@
       void e0;
     }
     const sb = A.build(); for (const k of ['sec', 'mat']) if (sb.issues[k]) issues[k] = sb.issues[k];
-    let sp = sb.sp; if (sp && sb.E > 0) { model.EA = sb.E * sp.A * 1e-3 / U.fF; model.EI = sb.E * sp.I * 1e-9 / (U.fF * U.fL * U.fL); }
-    return { model, mem, nodes, nIdx, mIdx, draw, issues, sp, E: sb.E, sy: sb.sy, syU: sb.syU, ok: nodes.length > 0 && mem.length > 0 };
+    let sp = sb.sp; const noMat = !(sp && sb.E > 0); if (!noMat) { model.EA = sb.E * sp.A * 1e-3 / U.fF; model.EI = sb.E * sp.I * 1e-9 / (U.fF * U.fL * U.fL); } else { model.EA = 1e6; model.EI = 1; }
+    return { model, mem, nodes, nIdx, mIdx, draw, issues, sp, noMat, E: sb.E, sy: sb.sy, syU: sb.syU, ok: nodes.length > 0 && mem.length > 0 };
   }
   function compute() {
     const b = build(); let res = null, err = null;
@@ -79,7 +79,7 @@
     if (res && (!cur.user || cur.mem >= res.members.length)) { const g = res.ext.M.zero ? res.ext.V : res.ext.M, e = Math.abs(g.max.v) >= Math.abs(g.min.v) ? g.max : g.min; cur.mem = e.mem || 0; cur.x = e.at ? (e.at.a + e.at.b) / 2 : 0; }
     A.save(); marks(); props(); views();
   }
-  const csvRows = () => { const U = A.U(), r = F.res, dm = U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000), rows = [['ResMat - Pórtico'], ['Nudo', `Rx [${U.F}]`, `Ry [${U.F}]`, `M [${U.M}]`]]; r.reactions.forEach((q) => rows.push([`N${q.n + 1}`, q.rx, q.ry, q.mz])); rows.push([], ['Barra', `N ini [${U.F}]`, `V ini [${U.F}]`, `M ini [${U.M}]`, `N fin [${U.F}]`, `V fin [${U.F}]`, `M fin [${U.M}]`]); r.members.forEach((m, i) => rows.push([`B${F.b.mem[i].k + 1}`, -m.p[0], m.p[1], -m.p[2], m.p[3], -m.p[4], m.p[5]])); rows.push([], ['Nudo', `ux [${U.d}]`, `uy [${U.d}]`, 'giro [rad]']); r.nodes.forEach((n, i) => rows.push([`N${i + 1}`, r.u[i * 3] * dm, r.u[i * 3 + 1] * dm, r.u[i * 3 + 2]])); return rows; };
+  const csvRows = () => { const U = A.U(), r = F.res, dm = U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000), rows = [['ResMat - Pórtico'], ['Nudo', `Rx [${U.F}]`, `Ry [${U.F}]`, `M [${U.M}]`]]; r.reactions.forEach((q) => rows.push([`N${q.n + 1}`, q.rx, q.ry, q.mz])); rows.push([], ['Barra', `N ini [${U.F}]`, `V ini [${U.F}]`, `M ini [${U.M}]`, `N fin [${U.F}]`, `V fin [${U.F}]`, `M fin [${U.M}]`]); r.members.forEach((m, i) => rows.push([`B${F.b.mem[i].k + 1}`, -m.p[0], m.p[1], -m.p[2], m.p[3], -m.p[4], m.p[5]])); if (!F.b.noMat) { rows.push([], ['Nudo', `ux [${U.d}]`, `uy [${U.d}]`, 'giro [rad]']); r.nodes.forEach((n, i) => rows.push([`N${i + 1}`, r.u[i * 3] * dm, r.u[i * 3 + 1] * dm, r.u[i * 3 + 2]])); } return rows; };
 
   /* ── formularios ── */
   const ff = (id, k, lab, v, unit) => `<label class="f">${lab}${unit ? `<span class="u">${unit}</span>` : ''}<input data-fid="${id}" data-k="${k}" inputmode="decimal" autocomplete="off" spellcheck="false" value="${A.esc(v)}"><span class="err" data-fe="${id}:${k}"></span></label>`;
@@ -200,7 +200,7 @@
     if (!F || !F.res) return; const m = F.b.mem[cur.mem]; if (!m) return; const x = Math.min(Math.max(cur.x, 0), m.L);
     A.$$('#frame-diag svg[data-fr]').forEach((s) => { const [sc, mx, mt, x0, y0, Hm, W, Wm] = s.dataset.geo.split(',').map(Number), ox = (W - 2 * mx - Wm * sc) / 2, A0 = F.b.nodes[m.a], px = mx + ox + (A0.x + m.c * x - x0) * sc, py = mt + Hm * sc - (A0.y + m.s * x - y0) * sc, g = s.querySelector('.fcur'); if (!g) return; g.setAttribute('visibility', 'visible'); g.setAttribute('transform', `translate(${px.toFixed(1)},${py.toFixed(1)})`); });
     const v = values(cur.mem, x), U = A.U(), c = (k, col, t) => `<div style="--c:${col}"><small>${k}</small>${t}</div>`, dd = v.disp * U.fL * (U.d === 'in' ? 1 / 0.0254 : 1000);
-    A.$('#readout').innerHTML = `<div><small>Barra</small>B${m.k + 1}</div><div><small>x</small>${A.fmt(x, 3)} ${U.L}</div>${c('N', 'var(--cn)', A.fmt(v.N))}${c('V', 'var(--cv)', A.fmt(v.V))}${c('M', 'var(--cm)', A.fmt(v.M))}${c('δ ' + U.d, 'var(--cw)', A.fmt(dd, 3))}`;
+    A.$('#readout').innerHTML = `<div><small>Barra</small>B${m.k + 1}</div><div><small>x</small>${A.fmt(x, 3)} ${U.L}</div>${c('N', 'var(--cn)', A.fmt(v.N))}${c('V', 'var(--cv)', A.fmt(v.V))}${c('M', 'var(--cm)', A.fmt(v.M))}${c('δ ' + U.d, 'var(--cw)', F.b.noMat ? '—' : A.fmt(dd, 3))}`;
   }
   function pick(s, e, mode) {
     const [sc, mx, mt, x0, y0, Hm, W, Wm] = s.dataset.geo.split(',').map(Number), r = s.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k, ox = (W - 2 * mx - Wm * sc) / 2, per = {};
@@ -219,12 +219,13 @@
   function diag() {
     const host = A.$('#fr-sk'), W = host.clientWidth; if (!W) return; let m = '';
     if (F.err) m += `<div class="banner e"><b>No se puede calcular.</b> ${A.esc(F.err.message)} ${A.esc(diagText())}</div>`;
+    if (F.b.noMat && F.res) m += `<div class="banner"><b>Sin sección o material.</b> Se muestran reacciones y diagramas N, V, M (se desprecia la deformación axial). Para ver la deformada y los esfuerzos elija una sección y un material en «Datos».</div>`;
     const n = Object.keys(F.b.issues).length; if (n) m += `<div class="banner">${n} dato(s) por corregir; no se consideran en el cálculo.</div>`;
     A.$('#msg').innerHTML = m; A.$('#msg2').innerHTML = m;
     const ok = !!F.res; ['#readout', '#fr-N', '#fr-V', '#fr-M', '#fr-D', '#fr-tbl'].forEach((s) => { A.$(s).hidden = !ok; });
     host.innerHTML = F.b.ok ? sketch(W) : ''; if (!ok) return;
     for (const k of ['N', 'V', 'M']) A.$('#fr-' + k).innerHTML = diagramSvg(W, k) + flipBtn(k);
-    A.$('#fr-D').innerHTML = deformedSvg(W);
+    A.$('#fr-D').hidden = !!F.b.noMat; if (!F.b.noMat) A.$('#fr-D').innerHTML = deformedSvg(W);
     A.$('#fr-tbl').innerHTML = tables(); applyCursor();
   }
   function tables() {
@@ -237,7 +238,7 @@
     return `<div class="tw"><table><caption>Reacciones</caption><thead><tr><th>Nudo</th><th>Rx [${U.F}]</th><th>Ry [${U.F}]</th><th>M [${U.M}]</th></tr></thead><tbody>${rr}</tbody></table><p class="hint">Rx (+) → · Ry (+) ↑ · M (+) antihorario · equilibrio global: ${eq < 1e-8 ? 'verificado ✓' : 'residual ' + eq.toExponential(1)}</p></div>
     <div class="tw"><table><caption>Máximos y mínimos de los diagramas</caption><thead><tr><th>Diagrama</th><th>Máx</th><th>en</th><th>Mín</th><th>en</th></tr></thead><tbody>${ex}</tbody></table></div>
     <div class="tw"><table><caption>Esfuerzos en los extremos de cada barra</caption><thead><tr><th>Barra</th><th>N ini</th><th>V ini</th><th>M ini</th><th>N fin</th><th>V fin</th><th>M fin</th></tr></thead><tbody>${ef}</tbody></table><p class="hint">N en [${U.F}] (+ tracción), V en [${U.F}], M en [${U.M}] (+ tracciona la fibra −y local). Barras orientadas de izquierda a derecha y de abajo hacia arriba.</p></div>
-    <div class="tw"><table><caption>Desplazamientos de los nudos</caption><thead><tr><th>Nudo</th><th>ux [${U.d}]</th><th>uy [${U.d}]</th><th>θ [rad]</th></tr></thead><tbody>${nd}</tbody></table></div>`;
+    ${F.b.noMat ? '' : `<div class="tw"><table><caption>Desplazamientos de los nudos</caption><thead><tr><th>Nudo</th><th>ux [${U.d}]</th><th>uy [${U.d}]</th><th>θ [rad]</th></tr></thead><tbody>${nd}</tbody></table></div>`}`;
   }
 
   /* ── esfuerzos (reutiliza las rutinas de sección de la app) ── */
@@ -295,7 +296,7 @@
     document.addEventListener('change', (e) => { if (e.target.id === 'fs-m' && A.st().mode === 'frame') { cur.mem = +e.target.value; cur.x = 0; cur.user = true; applyCursor(); stress(); } });
   }
   /* ── lienzo de dibujo: nudos y barras ── */
-  const cv = { s: 40, ox: 40, oy: 300, W: 0, H: 0, step: '', tool: 'node', auto: true, ltype: 'p', ldir: 'down', lmag: '10', start: null, sel: null, refs: {}, ids: [], hist: [], init: false };
+  const cv = { s: 40, ox: 40, oy: 300, W: 0, H: 0, step: '', tool: 'node', stype: 'pin', auto: true, ltype: 'p', ldir: 'down', lmag: '10', start: null, sel: null, refs: {}, ids: [], hist: [], init: false };
   const STEPS = { m: ['0.1', '0.25', '0.5', '1', '2', '5'], cm: ['5', '10', '25', '50', '100', '200'], mm: ['50', '100', '250', '500', '1000'], ft: ['0.5', '1', '2', '5', '10'], in: ['2', '6', '12', '24', '48'] };
   const STEP0 = { m: '0.5', cm: '50', mm: '500', ft: '1', in: '12' };
   const HINT = {
@@ -303,6 +304,7 @@
     bar: 'Toque un nudo, un punto libre o un punto de otra barra (la divide) y luego otro punto para crear la barra entre ambos.',
     move: 'Arrastre un nudo para moverlo. Arrastre el fondo para desplazar la vista; pellizque o use la rueda para acercar.',
     del: 'Toque un nudo, una barra o una carga para eliminarla (se puede deshacer).',
+    sup: 'Elija el tipo de apoyo y toque un nudo para colocarlo (o «Quitar» para dejarlo libre). Los apoyos se dibujan en el lienzo y en la vista previa.',
     load: 'Elija el tipo, la dirección y la magnitud; luego toque un nudo o cualquier punto de una barra para colocar la carga. Después ajuste sus valores en la tarjeta.',
   };
   const num = (v) => String(+(+v).toPrecision(10));
@@ -364,7 +366,7 @@
     const fr = A.st().fr, N = F.b.nodes, idx = F.b.nIdx, rn = touch ? 20 : 13; let best = null, bd = 1e9;
     fr.nodes.forEach((n, i) => { const q = N[i]; if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) return; const c = px(q.x, q.y), d = Math.hypot(c[0] - p[0], c[1] - p[1]); if (d < rn && d < bd) { bd = d; best = { t: 'n', id: n.id }; } });
     if (best) return best;
-    if (cv.tool !== 'load' && cv.tool !== 'bar') { const rl = touch ? 18 : 12; loadAnchors().forEach((q) => { const d = Math.hypot(q.pt[0] - p[0], q.pt[1] - p[1]); if (d < rl && d < bd) { bd = d; best = { t: 'l', id: q.id }; } }); if (best) return best; }
+    if (cv.tool !== 'load' && cv.tool !== 'bar' && cv.tool !== 'sup') { const rl = touch ? 18 : 12; loadAnchors().forEach((q) => { const d = Math.hypot(q.pt[0] - p[0], q.pt[1] - p[1]); if (d < rl && d < bd) { bd = d; best = { t: 'l', id: q.id }; } }); if (best) return best; }
     const rb = touch ? 14 : 9;
     fr.members.forEach((m) => { const a = idx[m.a], b = idx[m.b]; if (a == null || b == null || a === b) return; const A0 = N[a], B0 = N[b]; if (![A0.x, A0.y, B0.x, B0.y].every(Number.isFinite)) return; const d = segDist(p, px(A0.x, A0.y), px(B0.x, B0.y)); if (d < rb && d < bd) { bd = d; best = { t: 'm', id: m.id }; } });
     return best;
@@ -456,6 +458,11 @@
     });
     return out;
   }
+  function stools() {
+    const el = A.$('#fr-stools'); if (!el) return; el.hidden = cv.tool !== 'sup'; if (el.hidden) return;
+    const opts = [['fixed', 'Empotrado'], ['pin', 'Articulado'], ['rollerY', 'Rodillo ↔'], ['rollerX', 'Rodillo ↕'], ['', 'Quitar']];
+    el.innerHTML = `<div class="seg">${opts.map(([v, t]) => `<button type="button" role="radio" data-stype="${v}" aria-checked="${cv.stype === v}">${t}</button>`).join('')}</div><p class="hint" style="margin:6px 0 0"><b>Rodillo ↔:</b> impide el movimiento vertical (se desliza en horizontal). <b>Rodillo ↕:</b> impide el horizontal (se desliza en vertical).</p>`;
+  }
   function ltools() {
     const el = A.$('#fr-ltools'); if (!el) return; el.hidden = cv.tool !== 'load'; if (el.hidden) return; const U = A.U(), t = cv.ltype;
     const dirs = t === 'm' ? [['cw', '↻ Horario'], ['ccw', '↺ Antihorario']] : t === 'd' ? [['down', '↓'], ['up', '↑'], ['right', '→'], ['left', '←'], ['pp', '⟂+'], ['pn', '⟂−']] : [['down', '↓'], ['up', '↑'], ['right', '→'], ['left', '←']];
@@ -475,6 +482,7 @@
     const fr = A.st().fr, tool = cv.tool;
     if (tool === 'del') { if (hit) removeItem(hit.t, hit.id); return; }
     if (tool === 'load') { if (placeLoad(p, hit)) commit(); return; }
+    if (tool === 'sup') { if (hit && hit.t === 'n') { const n = nodeById(hit.id); if (n) { rec(); n.sup = cv.stype; cv.sel = hit; commit(); } } return; }
     if (tool === 'bar') {
       let id;
       if (hit && hit.t === 'm') { if (!cv.auto) { cv.sel = hit; commit(); return; } id = pointOnBar(p, hit.id); if (!id) return; } else id = hit ? hit.id : addNodeAt(p);
@@ -494,7 +502,7 @@
     const a = px(F.b.nodes[i].x, F.b.nodes[i].y), q = px(+snapV(toX(p)), +snapV(toY(p))); rb.setAttribute('x1', a[0]); rb.setAttribute('y1', a[1]); rb.setAttribute('x2', q[0]); rb.setAttribute('y2', q[1]); rb.setAttribute('visibility', 'visible');
   }
   function setTool(t) {
-    cv.tool = t; cv.start = null; A.$$('#fr-tools [data-ftool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ftool === t))); A.$('#fr-hint').textContent = HINT[t]; ltools(); rubber(null); canvas();
+    cv.tool = t; cv.start = null; A.$$('#fr-tools [data-ftool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ftool === t))); A.$('#fr-hint').textContent = HINT[t]; ltools(); stools(); rubber(null); canvas();
   }
   function zoomAt(c, f) { const s = Math.min(Math.max(cv.s * f, 2), 600), k = s / cv.s; cv.ox = c[0] - (c[0] - cv.ox) * k; cv.oy = c[1] - (c[1] - cv.oy) * k; cv.s = s; canvas(); }
   function initCanvas() {
@@ -534,6 +542,7 @@
       else if (b.dataset.fz === 'undo') { if (!cv.hist.length) { A.toast('Nada que deshacer.'); return; } A.st().fr = JSON.parse(cv.hist.pop()); cv.sel = null; cv.start = null; commit(); }
     });
     $('#fr-step').addEventListener('change', (e) => { cv.step = e.target.value; canvas(); });
+    $('#fr-stools').addEventListener('click', (e) => { const b = e.target.closest('[data-stype]'); if (b) { cv.stype = b.dataset.stype; stools(); } });
     $('#fr-ltools').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ltype) { cv.ltype = b.dataset.ltype; ltools(); } else if (b.dataset.ldir) { cv.ldir = b.dataset.ldir; ltools(); } });
     $('#fr-ltools').addEventListener('input', (e) => { if (e.target.id === 'fr-lmag') cv.lmag = e.target.value; });
     $('#fr-edit').addEventListener('click', (e) => { const b = e.target.closest('[data-fsel]'); if (!b) return; cv.sel = { t: 'l', id: b.dataset.fsel }; editCard(); canvas(); });
@@ -572,7 +581,7 @@
       const n = fr.nodes.find((q) => q.id === s.id); if (!n) { cv.sel = null; el.innerHTML = ''; return; }
       const r = refFor(n), nb = [...new Set(fr.members.filter((m) => m.a === n.id || m.b === n.id).map((m) => (m.a === n.id ? m.b : m.a)))];
       if (r && !nb.includes(r) && fr.nodes.some((q) => q.id === r)) nb.push(r);
-      el.innerHTML = `<div class="ec"><header><b>Nudo ${ri(n.id)}</b><button class="mini" data-fdel="n:${n.id}">🗑 Eliminar</button></header><label class="f">Medir respecto a<select data-refsel><option value=""${r ? '' : ' selected'}>Origen (0, 0)</option>${nb.map((id) => `<option value="${id}"${id === r ? ' selected' : ''}>Nudo ${ri(id)}</option>`).join('')}</select></label><div class="grid2">${rel('n:x', r ? `Distancia horizontal desde ${ri(r)}` : 'x')}${rel('n:y', r ? `Altura desde ${ri(r)}` : 'y (altura)')}</div><p class="hint">Al cambiar un valor se mueve este nudo y las barras unidas a él. También puede arrastrarlo con «Mover».</p>${lst((q) => q.node === n.id)}</div>`;
+      el.innerHTML = `<div class="ec"><header><b>Nudo ${ri(n.id)}</b><button class="mini" data-fdel="n:${n.id}">🗑 Eliminar</button></header><label class="f">Medir respecto a<select data-refsel><option value=""${r ? '' : ' selected'}>Origen (0, 0)</option>${nb.map((id) => `<option value="${id}"${id === r ? ' selected' : ''}>Nudo ${ri(id)}</option>`).join('')}</select></label>${sel(n.id, 'sup', n.sup, Object.entries(SUP), 'Apoyo')}<div class="grid2">${rel('n:x', r ? `Distancia horizontal desde ${ri(r)}` : 'x')}${rel('n:y', r ? `Altura desde ${ri(r)}` : 'y (altura)')}</div><p class="hint">Al cambiar un valor se mueve este nudo y las barras unidas a él. También puede arrastrarlo con «Mover».</p>${lst((q) => q.node === n.id)}</div>`;
     } else {
       const m = fr.members.find((q) => q.id === s.id); if (!m) { cv.sel = null; el.innerHTML = ''; return; }
       el.innerHTML = `<div class="ec"><header><b>Barra B${fr.members.indexOf(m) + 1}</b><span class="hint" style="margin:0 auto 0 10px">${ri(m.a)} → ${ri(m.b)} · longitud <b data-len>—</b> ${U.L}</span><button class="mini" data-fdel="m:${m.id}">🗑 Eliminar</button></header><div class="grid2">${rel('m:dx', `Δx de ${ri(m.a)} a ${ri(m.b)}`)}${rel('m:dy', `Δy (altura) de ${ri(m.a)} a ${ri(m.b)}`)}</div><div class="chks"><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hA"${m.hA ? ' checked' : ''}> Rótula al inicio</label><label class="chk"><input type="checkbox" data-fid="${m.id}" data-k="hB"${m.hB ? ' checked' : ''}> Rótula al final</label></div><p class="hint">Cambiar Δx o Δy mueve el nudo final (${ri(m.b)}) y las barras unidas a él.</p>${lst((q) => q.mem === m.id)}</div>`;
